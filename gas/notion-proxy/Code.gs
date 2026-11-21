@@ -633,6 +633,7 @@ const STOCKTAKE_STALE_DAYS = 30
 
 // 要購入：数が入っていて発注点以下の品目。
 // 棚卸し：確認が一番古い品目のある保管場所を1つ（未確認の品目があればその場所を優先、同じなら保管場所シートの順）
+// この決め方は家計簿_GAS の stock_weekly.js（毎週土曜に Obsidian の todo 用に書き出す）も使っている。変えるときは両方を同時に直す（在庫シート仕様.md）
 function stockStatus_() {
   const ss = openStockSpreadsheet_()
   const stockSheet = ss.getSheetByName('在庫')
