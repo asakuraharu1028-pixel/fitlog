@@ -64,6 +64,25 @@ export function buildCareToggle(
   return { careLogs: [...logs, log] }
 }
 
+/**
+ * NFC タグ・通知のボタンから記録するときの保存差分を作る。
+ * buildCareToggle と違い、同じレベルでも取り消さない（もう一度かざしても記録が消えない）。
+ * すでに同じレベルで記録してあれば null
+ */
+export function buildCareRecord(
+  data: AppData, itemId: string, level: CareLog['level'], date: string = localDateStr(),
+): Pick<AppData, 'careLogs'> | null {
+  const existing = careLogOn(data, itemId, date)
+  if (existing?.level === level) return null
+  return buildCareToggle(data, itemId, level, date)
+}
+
+/** 記録に使える項目（お休み中は除く） */
+export const isActiveCare = (item: CareItem) => item.status !== 'paused'
+
+/** セルフケアの NFC タグに書く URI */
+export const careTagUri = (itemId: string) => `fitlog://care?item=${encodeURIComponent(itemId)}`
+
 function addDays(date: string, n: number): string {
   const d = new Date(date + 'T00:00:00')
   d.setDate(d.getDate() + n)

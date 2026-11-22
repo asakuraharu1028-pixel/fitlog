@@ -150,6 +150,12 @@ const CARE_ID_BASE = 20000
 const CARE_PER_DAY = 50
 const CARE_ID_MAX  = CARE_ID_BASE + DAYS_AHEAD * CARE_PER_DAY
 const CHANNEL_ID = 'reminders'
+// セルフケアの通知に付けるボタン（押すとアプリが開いて、そのレベルで記録する）
+const CARE_ACTION_TYPE = 'care-record'
+const CARE_ACTIONS = [
+  { id: 'min', title: '最低ライン' },
+  { id: 'full', title: 'しっかり' },
+]
 
 // セルフケアを使い始めて一定日数たったら、フェーズ2（NFC・通知から記録）を検討する合図を1回だけ出す
 const PHASE2_ID = 30000
@@ -319,7 +325,8 @@ function buildSchedule(data: AppData): LocalNotificationSchema[] {
           largeBody: body,
           channelId: CHANNEL_ID,
           schedule: { at, allowWhileIdle: true },
-          extra: { route: '/' },
+          actionTypeId: CARE_ACTION_TYPE,
+          extra: { route: '/', careItemId: item.id },
         })
       })
   }
@@ -384,12 +391,18 @@ export async function requestReminderPermission(): Promise<boolean> {
 
 let listenerAdded = false
 
-/** 通知タップで該当画面に移動する */
+/** 通知タップで該当画面に移動する。セルフケアの通知のボタンは、記録の画面をそのレベルで開く */
 export function initReminderListeners() {
   if (!isNative || listenerAdded) return
   listenerAdded = true
+  LocalNotifications.registerActionTypes({ types: [{ id: CARE_ACTION_TYPE, actions: CARE_ACTIONS }] })
+    .catch(e => console.warn('Register action types error:', e))
   LocalNotifications.addListener('localNotificationActionPerformed', (event) => {
-    const { route, url } = event.notification.extra ?? {}
+    const { route, url, careItemId } = event.notification.extra ?? {}
+    if (typeof careItemId === 'string' && CARE_ACTIONS.some(a => a.id === event.actionId)) {
+      window.location.hash = `#/care?item=${encodeURIComponent(careItemId)}&level=${event.actionId}`
+      return
+    }
     // 在庫アプリなど外のページはブラウザで開く
     if (typeof url === 'string') window.open(url, '_blank')
     else if (typeof route === 'string') window.location.hash = '#' + route

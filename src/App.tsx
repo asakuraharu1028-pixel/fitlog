@@ -59,6 +59,8 @@ const Settings     = lazy(() => import('./pages/Settings'))
 const Menu         = lazy(() => import('./pages/Menu'))
 const Stock        = lazy(() => import('./pages/Stock'))
 const StockTags    = lazy(() => import('./pages/StockTags'))
+const CareRecord   = lazy(() => import('./pages/CareRecord'))
+const CareTags     = lazy(() => import('./pages/CareTags'))
 const MealPlan     = lazy(() => import('./pages/MealPlan'))
 const RecipeDB     = lazy(() => import('./pages/RecipeDB'))
 const ShoppingList = lazy(() => import('./pages/ShoppingList'))
@@ -170,6 +172,8 @@ export default function App() {
                   <Route path="menu" element={<Menu />} />
                   <Route path="stock" element={<Stock />} />
                   <Route path="stock/tags" element={<StockTags />} />
+                  <Route path="care" element={<CareRecord />} />
+                  <Route path="care/tags" element={<CareTags />} />
                   <Route path="mealplan" element={<MealPlan />} />
                   <Route path="recipedb" element={<RecipeDB />} />
                   <Route path="shoppinglist" element={<ShoppingList />} />

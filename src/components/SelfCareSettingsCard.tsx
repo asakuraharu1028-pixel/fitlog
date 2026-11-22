@@ -1,10 +1,11 @@
 import { useState } from 'react'
+import { Link } from 'react-router-dom'
 import { useAppStore } from '../lib/store'
 import { isNative } from '../lib/auth'
-import { CARE_ICONS, DEFAULT_CARE_ITEMS, newCareItem, resolveCareItems } from '../lib/selfcare'
+import { CARE_ICONS, DEFAULT_CARE_ITEMS, isActiveCare, newCareItem, resolveCareItems } from '../lib/selfcare'
 import { resolveReminderSettings } from '../lib/reminders'
 import type { CareItem, CareStatus } from '../types'
-import { ChevronDown, ChevronUp, Plus, Trash2 } from 'lucide-react'
+import { ChevronDown, ChevronUp, Nfc, Plus, Trash2 } from 'lucide-react'
 
 const STATUS_OPTIONS: { value: CareStatus; label: string }[] = [
   { value: 'growing', label: '育成中' },
@@ -86,6 +87,13 @@ export default function SelfCareSettingsCard() {
       <button onClick={addItem} className="mt-3 flex items-center gap-1 text-xs text-sky-600">
         <Plus size={14} /> 項目を追加
       </button>
+
+      {/* 育成中・定着済みの項目は、NFC タグをかざすだけで記録できる */}
+      {isNative && items.some(isActiveCare) && (
+        <Link to="/care/tags" className="mt-3 flex items-center gap-1 text-xs text-sky-600">
+          <Nfc size={14} /> NFCタグを書き込む（かざすだけで記録）
+        </Link>
+      )}
     </div>
   )
 }

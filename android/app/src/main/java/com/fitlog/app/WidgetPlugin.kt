@@ -23,7 +23,8 @@ class WidgetPlugin : Plugin() {
 
         /**
          * Intent から開く画面を取り出し、二重に処理しないよう消す。
-         * ウィジェットは EXTRA_ROUTE、NFC タグは fitlog://stock?item=T01 → "/stock?item=T01"
+         * ウィジェットは EXTRA_ROUTE、NFC タグは fitlog://stock?item=T01 → "/stock?item=T01"、
+         * fitlog://care?item=bath → "/care?item=bath"
          */
         fun takeRoute(intent: Intent?): String? {
             if (intent == null) return null
@@ -32,11 +33,12 @@ class WidgetPlugin : Plugin() {
                 return it
             }
             val data = intent.data ?: return null
-            if (data.scheme != "fitlog" || data.host != "stock") return null
+            val host = data.host
+            if (data.scheme != "fitlog" || (host != "stock" && host != "care")) return null
             intent.data = null
             intent.action = null
             val query = data.encodedQuery
-            return if (query.isNullOrEmpty()) "/stock" else "/stock?$query"
+            return if (query.isNullOrEmpty()) "/$host" else "/$host?$query"
         }
     }
 
