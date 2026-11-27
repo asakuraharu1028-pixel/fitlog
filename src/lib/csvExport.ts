@@ -17,19 +17,31 @@ function toCSV(rows: (string | number)[][], headers: string[]) {
   return BOM + lines.join('\n')
 }
 
-/** month（'YYYY-MM'）を指定したら、その月の日付だけを残す。指定なしは全期間 */
-function inMonth(date: string, month?: string): boolean {
-  return !month || date.startsWith(month + '-')
+/** 日付の範囲（'YYYY-MM-DD'。from も to も含む） */
+export interface DateRange {
+  from: string
+  to: string
+}
+
+/** 絞り込みの条件。'YYYY-MM' はその月、DateRange はその範囲、指定なしは全期間 */
+export type CsvPeriod = string | DateRange
+
+/** period に入る日付だけを残す */
+function inPeriod(date: string, period?: CsvPeriod): boolean {
+  if (!period) return true
+  if (typeof period === 'string') return date.startsWith(period + '-')
+  const day = date.slice(0, 10)
+  return day >= period.from && day <= period.to
 }
 
 /**
  * 体重・体組成と睡眠時間。睡眠時間はその日（就寝日）の合計（分）。
  * 同じ日に体重の記録が複数あるときは最初の行にだけ入れ、体重を記録していない日は体重の列を空にした行で出す
  */
-function bodyCSV(data: AppData, month?: string): string {
+function bodyCSV(data: AppData, period?: CsvPeriod): string {
   const sleepByDate = new Map<string, number>()
   ;(data.sleepLogs ?? [])
-    .filter((s) => inMonth(s.date, month))
+    .filter((s) => inPeriod(s.date, period))
     .forEach((s) => sleepByDate.set(s.date, (sleepByDate.get(s.date) ?? 0) + s.durationMin))
 
   const sleepWritten = new Set<string>()
@@ -41,7 +53,7 @@ function bodyCSV(data: AppData, month?: string): string {
   }
 
   const bodyRows = data.bodyRecords
-    .filter((r) => inMonth(r.date, month))
+    .filter((r) => inPeriod(r.date, period))
     .sort((a, b) => a.date.localeCompare(b.date))
     .map((r) => [r.date, r.weight, r.bodyFatPct ?? '', r.bmi ?? '', sleepCell(r.date)])
   const sleepOnlyRows = [...sleepByDate.keys()]
@@ -53,10 +65,10 @@ function bodyCSV(data: AppData, month?: string): string {
   return toCSV(rows, ['日付', '体重(kg)', '体脂肪率(%)', 'BMI', '睡眠時間(分)'])
 }
 
-function mealCSV(data: AppData, month?: string): string {
+function mealCSV(data: AppData, period?: CsvPeriod): string {
   const rows: (string | number)[][] = []
   data.mealLogs
-    .filter((log) => inMonth(log.date, month))
+    .filter((log) => inPeriod(log.date, period))
     .sort((a, b) => a.date.localeCompare(b.date))
     .forEach((log) => {
       log.entries.forEach((e) => {
@@ -66,13 +78,13 @@ function mealCSV(data: AppData, month?: string): string {
   return toCSV(rows, ['日付', '食事タイプ', '食品名', '量(g)', 'カロリー(kcal)', 'タンパク質(g)', '脂質(g)', '炭水化物(g)'])
 }
 
-function exerciseCSV(data: AppData, month?: string): string {
+function exerciseCSV(data: AppData, period?: CsvPeriod): string {
   const cardioRows = data.cardioLogs
-    .filter((c) => inMonth(c.date, month))
+    .filter((c) => inPeriod(c.date, period))
     .sort((a, b) => a.date.localeCompare(b.date))
     .map((c) => [c.date, '有酸素', c.name, `${c.durationMin}分`, c.caloriesBurned, ''])
   const strengthRows = data.strengthLogs
-    .filter((s) => inMonth(s.date, month))
+    .filter((s) => inPeriod(s.date, period))
     .sort((a, b) => a.date.localeCompare(b.date))
     .flatMap((s) =>
       s.sets.map((set, i) => [s.date, '筋トレ', s.name, `セット${i + 1}`, set.weight, set.reps])
@@ -81,10 +93,10 @@ function exerciseCSV(data: AppData, month?: string): string {
     ['日付', '種別', '種目', '時間/セット', '重量/消費kcal', '回数/秒数'])
 }
 
-function habitCSV(data: AppData, month?: string): string {
+function habitCSV(data: AppData, period?: CsvPeriod): string {
   const labels = new Map(resolveCareItems(data).map((item) => [item.id, item.label]))
   const rows = (data.careLogs ?? [])
-    .filter((l) => inMonth(l.date, month))
+    .filter((l) => inPeriod(l.date, period))
     .sort((a, b) => a.date.localeCompare(b.date) || a.createdAt.localeCompare(b.createdAt))
     .map((l) => [
       l.date,
@@ -95,15 +107,16 @@ function habitCSV(data: AppData, month?: string): string {
 }
 
 /**
- * CSV の中身（BOM つき）を作る。month（'YYYY-MM'）を渡すとその月の分だけ、渡さなければ全期間。
- * 自動書き出しは前月分、レポート画面の手動出力は全期間
+ * CSV の中身（BOM つき）を作る。period に 'YYYY-MM' を渡すとその月の分だけ、
+ * { from, to }（'YYYY-MM-DD'）を渡すとその範囲の分だけ、渡さなければ全期間。
+ * 自動書き出しは前月分と前の週の分、レポート画面の手動出力は全期間
  */
-export function buildCSV(kind: CsvKind, data: AppData, month?: string): string {
+export function buildCSV(kind: CsvKind, data: AppData, period?: CsvPeriod): string {
   switch (kind) {
-    case 'body': return bodyCSV(data, month)
-    case 'meal': return mealCSV(data, month)
-    case 'exercise': return exerciseCSV(data, month)
-    case 'habit': return habitCSV(data, month)
+    case 'body': return bodyCSV(data, period)
+    case 'meal': return mealCSV(data, period)
+    case 'exercise': return exerciseCSV(data, period)
+    case 'habit': return habitCSV(data, period)
   }
 }
 
