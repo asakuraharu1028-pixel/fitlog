@@ -9,11 +9,12 @@ import { analyzeFoodText, analyzeFoodImage, analyzeFoodLabel, type AiFoodResult 
 import { hasAiKey } from '../lib/ai'
 import { lookupBarcode, BarcodeNotFoundError, submitToOpenFoodFacts, toPer100g } from '../lib/barcode'
 import { getMealAdvice, getMealSuggestion } from '../lib/advice'
-import type { MealLog, FoodEntry, TemplateFoodItem, AdviceLog } from '../types'
+import type { MealLog, FoodEntry, TemplateFoodItem, AdviceLog, MealSet } from '../types'
 import { nanoid } from 'nanoid'
-import { Camera, Pencil, Plus, Trash2, ChevronDown, ChevronUp, X, Sparkles, ScanBarcode, PackageSearch, CalendarRange, BookMarked, Upload, Search, BookOpen } from 'lucide-react'
+import { Camera, Pencil, Plus, Trash2, ChevronDown, ChevronUp, X, Sparkles, ScanBarcode, PackageSearch, CalendarRange, BookMarked, Upload, Search, BookOpen, Layers, History } from 'lucide-react'
 import BarcodeScanner from '../components/BarcodeScanner'
 import { useBarcodeReader } from '../lib/useBarcodeReader'
+import { MealSetMode, MealHistoryMode, SaveAsSetForm } from '../components/MealQuickPick'
 
 type MealType = 'breakfast' | 'lunch' | 'dinner' | 'snack'
 const MEAL_LABELS: Record<MealType, string> = {
@@ -354,7 +355,7 @@ export default function Meal() {
     setPreviewUrl(null)
     setImageBase64(null)
   }
-  const [mode, setMode] = useState<'idle' | 'text' | 'image' | 'barcode' | 'label' | 'template' | 'barcode-template-search'>('idle')
+  const [mode, setMode] = useState<'idle' | 'text' | 'image' | 'barcode' | 'label' | 'template' | 'barcode-template-search' | 'set' | 'history'>('idle')
   const [pendingBarcode, setPendingBarcode] = useState<string | null>(null)
   const [labelBase64, setLabelBase64] = useState<string | null>(null)
   const [labelPreviewUrl, setLabelPreviewUrl] = useState<string | null>(null)
@@ -379,6 +380,10 @@ export default function Meal() {
 
   const hasApiKey = hasAiKey()
   const templateFoods = data.templateFoods ?? []
+  const mealSets = data.mealSets ?? []
+  // 「セットとして保存」の入力欄を開いている対象（'results' = 追加前の一覧、それ以外は食事ログの id）
+  const [savingSetFor, setSavingSetFor] = useState<string | null>(null)
+  const [setSavedMsg, setSetSavedMsg] = useState<string | null>(null)
 
   // MealPlan / RecipeDB からの遷移でエントリを受け取る
   useEffect(() => {
@@ -488,6 +493,7 @@ export default function Meal() {
     setTextInput(''); setPreviewUrl(null); setImageBase64(null)
     setPendingBarcode(null); setLabelBase64(null); setLabelPreviewUrl(null)
     setEditingTemplate(null); setNewTemplate(false); setTemplateSearchQuery('')
+    setSavingSetFor(null)
   }
 
   const templateToEntry = (t: TemplateFoodItem): AiFoodResult => ({
@@ -504,6 +510,34 @@ export default function Meal() {
   const handleTemplateAddMultiple = (items: TemplateFoodItem[]) => {
     setResults(prev => [...(prev ?? []), ...items.map(templateToEntry)])
     setMode('idle')
+  }
+
+  // いつものセット・履歴から選んだ品を、追加前の一覧に並べる
+  const entryToResult = (e: FoodEntry): AiFoodResult => ({
+    name: e.foodName, grams: e.grams, calories: e.calories,
+    protein: e.protein, fat: e.fat, carbs: e.carbs, na: e.sodium ?? 0,
+    fiber: 0, vitA: 0, vitC: 0, vitD: 0, ca: 0, fe: 0,
+  })
+
+  const handlePickEntries = (entries: FoodEntry[]) => {
+    setResults(prev => [...(prev ?? []), ...entries.map(entryToResult)])
+  }
+
+  const handleSaveSet = async (name: string, entries: FoodEntry[]) => {
+    const items = entries.map(e => ({ ...e, foodId: nanoid() }))
+    const set: MealSet = { id: nanoid(), name, items }
+    await saveData({ mealSets: [...mealSets, set] })
+    setSavingSetFor(null)
+    setSetSavedMsg(`セット「${name}」を保存しました`)
+    setTimeout(() => setSetSavedMsg(null), 3000)
+  }
+
+  const handleRenameSet = async (id: string, name: string) => {
+    await saveData({ mealSets: mealSets.map(s => s.id === id ? { ...s, name } : s) })
+  }
+
+  const handleDeleteSet = async (id: string) => {
+    await saveData({ mealSets: mealSets.filter(s => s.id !== id) })
   }
 
   const handleTemplateSave = async (t: TemplateFoodItem) => {
@@ -630,6 +664,8 @@ export default function Meal() {
       await saveData({ mealLogs: updatedLogs })
       setResults(null)
       setError(null)
+      // 履歴は続けて選べるよう開いたままにしているので、追加し終えたら最初の画面に戻す
+      if (mode === 'history' || mode === 'set') setMode('idle')
       setTextInput('')
       setPreviewUrl(null)
       setImageBase64(null)
@@ -866,6 +902,18 @@ export default function Meal() {
               <span className="text-sm font-medium">テンプレート</span>
               <span className="text-xs text-gray-400">よく使う食品から追加</span>
             </button>
+            <button onClick={() => setMode('set')}
+              className="flex flex-col items-center gap-2 border-2 border-dashed border-orange-200 rounded-xl py-5 text-orange-600 hover:bg-orange-50 transition">
+              <Layers size={28} />
+              <span className="text-sm font-medium">いつものセット</span>
+              <span className="text-xs text-gray-400">まとめて登録した組み合わせ</span>
+            </button>
+            <button onClick={() => setMode('history')}
+              className="flex flex-col items-center gap-2 border-2 border-dashed border-sky-200 rounded-xl py-5 text-sky-600 hover:bg-sky-50 transition">
+              <History size={28} />
+              <span className="text-sm font-medium">履歴</span>
+              <span className="text-xs text-gray-400">前に食べたものから選ぶ</span>
+            </button>
             <button onClick={() => navigate('/recipedb', { state: { fromMealType: mealType } })}
               className="flex flex-col items-center gap-2 border-2 border-dashed border-teal-200 rounded-xl py-5 text-teal-600 hover:bg-teal-50 transition">
               <BookOpen size={28} />
@@ -894,6 +942,23 @@ export default function Meal() {
               </button>
             )}
           </div>
+        ) : mode === 'set' ? (
+          <MealSetMode
+            sets={mealSets}
+            onPick={set => { handlePickEntries(set.items); setMode('idle') }}
+            onRename={handleRenameSet}
+            onDelete={handleDeleteSet}
+            onClose={reset}
+          />
+        ) : mode === 'history' ? (
+          <MealHistoryMode
+            mealLogs={data.mealLogs}
+            today={today}
+            mealType={mealType}
+            excludeLogId={data.mealLogs.find(m => m.date === selectedDate && m.mealType === mealType)?.id}
+            onPick={entries => { handlePickEntries(entries); if (entries.length > 1) setMode('idle') }}
+            onClose={() => setMode('idle')}
+          />
         ) : mode === 'template' ? (
           <TemplateMode
             templates={templateFoods}
@@ -1071,6 +1136,10 @@ export default function Meal() {
           <p className="mt-3 text-center text-xs text-gray-400">バーコードリーダーなら、この画面でそのまま読み取れます</p>
         ))}
 
+        {setSavedMsg && (
+          <div className="mt-3 bg-orange-50 text-orange-600 text-sm rounded-xl px-3 py-2">{setSavedMsg}</div>
+        )}
+
         {/* エラー */}
         {error && (
           <div className="mt-3 bg-red-50 text-red-500 text-sm rounded-xl px-3 py-2">
@@ -1136,6 +1205,19 @@ export default function Meal() {
                 {submitting ? 'DB登録中...' : `${MEAL_LABELS[mealType]}に追加`}
               </button>
             </div>
+            {savingSetFor === 'results' ? (
+              <SaveAsSetForm
+                defaultName={`いつもの${MEAL_LABELS[mealType]}`}
+                onSave={name => handleSaveSet(name, results.map(toFoodEntry))}
+                onCancel={() => setSavingSetFor(null)}
+              />
+            ) : results.length > 0 && (
+              <button onClick={() => setSavingSetFor('results')}
+                className="w-full flex items-center justify-center gap-1.5 text-xs text-orange-600 hover:text-orange-700 py-1">
+                <Layers size={13} />
+                この組み合わせをセットとして保存
+              </button>
+            )}
             {pendingBarcode && (
               <p className="text-xs text-center text-purple-500">
                 ✓ 追加時にOpen Food Factsへ自動登録されます
@@ -1205,6 +1287,21 @@ export default function Meal() {
                           </div>
                         </div>
                       ))}
+                      <div className="px-3 py-2 bg-gray-50">
+                        {savingSetFor === log.id ? (
+                          <SaveAsSetForm
+                            defaultName={`いつもの${MEAL_LABELS[log.mealType as MealType]}`}
+                            onSave={name => handleSaveSet(name, log.entries)}
+                            onCancel={() => setSavingSetFor(null)}
+                          />
+                        ) : (
+                          <button onClick={() => setSavingSetFor(log.id)}
+                            className="w-full flex items-center justify-center gap-1.5 text-xs text-orange-600 hover:text-orange-700">
+                            <Layers size={13} />
+                            セットに保存
+                          </button>
+                        )}
+                      </div>
                     </div>
                   )}
                 </div>

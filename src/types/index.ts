@@ -201,6 +201,15 @@ export interface TemplateFoodItem {
   jan?: string // JANコード（バーコード）
 }
 
+/** いつものセット（何品かをまとめて登録し、まとめて食事に足す） */
+export interface MealSet {
+  id: string
+  name: string
+  items: FoodEntry[]
+  /** 最後に変更した日時（ISO8601）。saveData() が付ける */
+  updatedAt?: string
+}
+
 export interface PeriodLog {
   id: string
   startDate: string   // YYYY-MM-DD（生理開始日）
@@ -277,6 +286,7 @@ export interface AppData {
   bodyRecords: BodyRecord[]
   mealLogs: MealLog[]
   templateFoods?: TemplateFoodItem[]
+  mealSets?: MealSet[]
   cardioLogs: CardioLog[]
   strengthLogs: StrengthLog[]
   sleepLogs: SleepLog[]

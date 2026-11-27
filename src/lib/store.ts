@@ -40,7 +40,7 @@ function mergeById<T extends { id: string }>(local: T[], remote: T[]): T[] {
 // id で合わせる記録の配列（saveData() で時刻を付ける対象）
 const STAMPED_KEYS = [
   'mealLogs', 'bodyRecords', 'cardioLogs', 'strengthLogs', 'sleepLogs',
-  'adviceLogs', 'templateFoods', 'periodLogs', 'careLogs',
+  'adviceLogs', 'templateFoods', 'mealSets', 'periodLogs', 'careLogs',
 ] as const satisfies readonly (keyof AppData)[]
 
 const withoutUpdatedAt = (item: object) => {
@@ -112,6 +112,7 @@ function mergeData(local: AppData, remote: AppData): AppData {
     adviceLogs:   mergeById(local.adviceLogs ?? [], remote.adviceLogs ?? []),
     stepLogs:     mergeStepLogs(local.stepLogs ?? [], remote.stepLogs ?? []),
     templateFoods: mergeById(local.templateFoods ?? [], remote.templateFoods ?? []),
+    mealSets:     mergeById(local.mealSets ?? [], remote.mealSets ?? []),
     periodLogs:   mergeById(local.periodLogs ?? [], remote.periodLogs ?? []),
     careLogs:     mergeById(local.careLogs ?? [], remote.careLogs ?? []),
   }
