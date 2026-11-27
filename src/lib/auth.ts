@@ -1,6 +1,6 @@
 import { Capacitor } from '@capacitor/core'
 import { GoogleAuth } from '@codetrix-studio/capacitor-google-auth'
-import { initGoogleAuth, requestAccessToken, setAccessToken } from './google'
+import { initGoogleAuth, requestAccessToken, setAccessToken, setNativeTokenRefresher } from './google'
 import { callProxyNoAuth } from './recipeproxy'
 
 export const isNative = Capacitor.isNativePlatform()
@@ -50,17 +50,35 @@ export async function signIn(): Promise<string> {
   return requestAccessToken()
 }
 
+/**
+ * Android で、画面を出さずに Drive のトークンを取り直す。
+ * GoogleAuth.refresh() のトークンは profile/email だけで Drive には使えない（Drive が 401/403 を返す）ので、
+ * それを本人確認に使い、GAS 中継が保存したリフレッシュトークンで Drive のトークンに換えてもらう。
+ * 取り直せなければ null（呼び出し側は signIn() でログインし直す）
+ */
 export async function signInSilent(): Promise<string | null> {
-  if (isNative) {
-    try {
-      const refreshed = await GoogleAuth.refresh()
-      if (refreshed?.accessToken) {
-        setAccessToken(refreshed.accessToken)
-        return refreshed.accessToken
-      }
-    } catch { /* silent fail */ }
+  if (!isNative) return null
+  try {
+    const refreshed = await GoogleAuth.refresh()
+    if (!refreshed?.accessToken) return null
+    const res = await callProxyNoAuth<{ accessToken: string; expiresIn?: number }>({
+      action: 'refreshAccessToken',
+      token: refreshed.accessToken,
+      clientId: WEB_CLIENT_ID,
+    })
+    if (!res.ok) {
+      console.warn('Drive token refresh failed:', res.error)
+      return null
+    }
+    setAccessToken(res.data.accessToken)
+    return res.data.accessToken
+  } catch (e) {
+    console.warn('Drive token refresh failed:', e)
+    return null
   }
-  return null
 }
+
+// Drive が 401（期限切れ）を返したら、google.ts がこれで取り直して送り直す
+if (isNative) setNativeTokenRefresher(signInSilent)
 
 export { WEB_CLIENT_ID }

@@ -58,22 +58,46 @@ export function setAccessToken(token: string) {
   accessToken = token
 }
 
-// ── Drive API ─────────────────────────────────────────────────
-async function driveRequest(path: string, options: RequestInit = {}, retry = true): Promise<Response> {
+// ── トークンの取り直し ─────────────────────────────────────
+// Drive のトークンは1時間で切れる。Web はその場でログインし直し、
+// Android は auth.ts が登録する関数（中継の refreshAccessToken）で取り直す
+let nativeRefresher: (() => Promise<string | null>) | null = null
+let renewing: Promise<boolean> | null = null
+
+export function setNativeTokenRefresher(fn: () => Promise<string | null>) {
+  nativeRefresher = fn
+}
+
+/** トークンを取り直す。同時に何本 401 が来ても取り直しは1回にまとめる */
+export function renewAccessToken(): Promise<boolean> {
+  renewing ??= (async () => {
+    if (!isNative) {
+      accessToken = null
+      await requestAccessToken()
+      return true
+    }
+    if (!nativeRefresher) return false
+    return !!(await nativeRefresher())
+  })().finally(() => { renewing = null })
+  return renewing
+}
+
+/** Authorization を付けて送り、401（期限切れ）ならトークンを取り直して1回だけ送り直す */
+async function authFetch(url: string, options: RequestInit = {}): Promise<Response> {
   if (!accessToken) throw new Error('Not authenticated')
-  const res = await fetch(`https://www.googleapis.com/drive/v3${path}`, {
+  const send = () => fetch(url, {
     ...options,
-    headers: {
-      Authorization: `Bearer ${accessToken}`,
-      ...(options.headers || {}),
-    },
+    headers: { ...(options.headers || {}), Authorization: `Bearer ${accessToken}` },
   })
-  if (res.status === 401 && retry && !isNative) {
-    // トークン期限切れ → 再取得してリトライ
-    accessToken = null
-    await requestAccessToken()
-    return driveRequest(path, options, false)
-  }
+  const res = await send()
+  if (res.status !== 401) return res
+  const renewed = await renewAccessToken().catch(() => false)
+  return renewed ? send() : res
+}
+
+// ── Drive API ─────────────────────────────────────────────────
+async function driveRequest(path: string, options: RequestInit = {}): Promise<Response> {
+  const res = await authFetch(`https://www.googleapis.com/drive/v3${path}`, options)
   if (!res.ok) {
     const body = await res.text().catch(() => '')
     throw new Error(`Drive API error: ${res.status} - ${body}`)
@@ -109,12 +133,11 @@ export async function saveFileToDrive<T>(name: string, data: T): Promise<void> {
   const body = JSON.stringify(data)
   const fileId = await findFile(name)
   if (fileId) {
-    if (!accessToken) throw new Error('Not authenticated')
-    const res = await fetch(
+    const res = await authFetch(
       `https://www.googleapis.com/upload/drive/v3/files/${fileId}?uploadType=media`,
       {
         method: 'PATCH',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${accessToken}` },
+        headers: { 'Content-Type': 'application/json' },
         body,
       }
     )
@@ -127,10 +150,9 @@ export async function saveFileToDrive<T>(name: string, data: T): Promise<void> {
     const form = new FormData()
     form.append('metadata', new Blob([meta], { type: 'application/json' }))
     form.append('file', new Blob([body], { type: 'application/json' }))
-    if (!accessToken) throw new Error('Not authenticated')
-    const res = await fetch(
+    const res = await authFetch(
       'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart',
-      { method: 'POST', headers: { Authorization: `Bearer ${accessToken}` }, body: form }
+      { method: 'POST', body: form }
     )
     if (!res.ok) throw new Error(`Drive upload error: ${res.status}`)
   }
@@ -139,7 +161,6 @@ export async function saveFileToDrive<T>(name: string, data: T): Promise<void> {
 // ── 画像などバイナリファイル ─────────────────────────────────
 // base64文字列を appDataFolder に新規アップロードし、ファイルIDを返す
 export async function uploadImageToDrive(base64: string, mimeType: string): Promise<string> {
-  if (!accessToken) throw new Error('Not authenticated')
   // base64 → Blob
   const bin = atob(base64)
   const bytes = new Uint8Array(bin.length)
@@ -151,9 +172,9 @@ export async function uploadImageToDrive(base64: string, mimeType: string): Prom
   const form = new FormData()
   form.append('metadata', new Blob([meta], { type: 'application/json' }))
   form.append('file', blob)
-  const res = await fetch(
+  const res = await authFetch(
     'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id',
-    { method: 'POST', headers: { Authorization: `Bearer ${accessToken}` }, body: form }
+    { method: 'POST', body: form }
   )
   if (!res.ok) {
     const text = await res.text().catch(() => '')
@@ -188,16 +209,12 @@ export async function saveToDrive<T>(data: T): Promise<void> {
   const fileId = await findDataFile()
 
   if (fileId) {
-    // アップロード系は別ベース URL なので直接 fetch する
-    if (!accessToken) throw new Error('Not authenticated')
-    const res = await fetch(
+    // アップロード系は別ベース URL なので driveRequest を使わない
+    const res = await authFetch(
       `https://www.googleapis.com/upload/drive/v3/files/${fileId}?uploadType=media`,
       {
         method: 'PATCH',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${accessToken}`,
-        },
+        headers: { 'Content-Type': 'application/json' },
         body,
       }
     )
@@ -210,12 +227,10 @@ export async function saveToDrive<T>(data: T): Promise<void> {
     const form = new FormData()
     form.append('metadata', new Blob([meta], { type: 'application/json' }))
     form.append('file', new Blob([body], { type: 'application/json' }))
-    if (!accessToken) throw new Error('Not authenticated')
-    const res = await fetch(
+    const res = await authFetch(
       'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart',
       {
         method: 'POST',
-        headers: { Authorization: `Bearer ${accessToken}` },
         body: form,
       }
     )
@@ -260,14 +275,13 @@ export async function listFileNamesInFolder(folderId: string, prefix: string): P
 
 /** フォルダに CSV ファイルを新規作成する */
 export async function uploadCsvToFolder(folderId: string, name: string, content: string): Promise<void> {
-  if (!accessToken) throw new Error('Not authenticated')
   const meta = JSON.stringify({ name, mimeType: 'text/csv', parents: [folderId] })
   const form = new FormData()
   form.append('metadata', new Blob([meta], { type: 'application/json' }))
   form.append('file', new Blob([content], { type: 'text/csv;charset=utf-8' }))
-  const res = await fetch(
+  const res = await authFetch(
     'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id',
-    { method: 'POST', headers: { Authorization: `Bearer ${accessToken}` }, body: form }
+    { method: 'POST', body: form }
   )
   if (!res.ok) {
     const text = await res.text().catch(() => '')

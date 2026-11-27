@@ -134,7 +134,19 @@ Android のアプリは Google ログインで `serverAuthCode` を受け取り�
 
 - ログインの前に呼ぶので、これだけは `token` なしで受け付けます。
 - 換えたトークンで `ALLOWED_EMAIL` のアカウントか確かめ、違えばトークンを無効にして `forbidden` を返します。
-- リフレッシュトークンはアプリに渡しません（Android は `GoogleAuth.refresh()` で取り直します）。
+- リフレッシュトークンはアプリに渡さず、スクリプトプロパティ `GOOGLE_REFRESH_TOKEN` に保存します（自動。手で入れる必要はありません）。
+
+### トークンの取り直し（refreshAccessToken）
+
+Drive のアクセストークンは1時間で切れます。Android の `GoogleAuth.refresh()` が返すトークンは profile/email だけで Drive には使えないため、それで本人か確かめてから、保存したリフレッシュトークンで Drive のトークンを取り直します。
+
+```json
+{ "action": "refreshAccessToken", "token": "<GoogleAuth.refresh() のトークン>", "clientId": "<Web クライアントID>" }
+{ "ok": true, "data": { "accessToken": "...", "expiresIn": 3599 } }
+```
+
+- `ALLOWED_EMAIL` のアカウントで、同じ Google Cloud プロジェクトのクライアントに出されたトークンでなければ `forbidden` を返します。
+- リフレッシュトークンがない・無効になったときは `reauth_required` を返します。アプリは Google ログインをやり直し、そのとき新しいリフレッシュトークンが保存されます。
 - シークレットを作り直したら、`GOOGLE_CLIENT_SECRET` を新しい値に変えるだけで済みます（アプリの作り直しは要りません）。
 
 ## 棚卸しと保管場所の変更（stockPlace / stockSetCount / stockSetPlace）

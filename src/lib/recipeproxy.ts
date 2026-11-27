@@ -1,5 +1,4 @@
-import { Capacitor } from '@capacitor/core'
-import { getAccessToken, requestAccessToken } from './google'
+import { getAccessToken, renewAccessToken } from './google'
 import type { Recipe } from '../types'
 
 // Notion の「DB_レシピリスト」を GAS の中継（gas/notion-proxy）経由で読む
@@ -53,10 +52,9 @@ export async function callProxy<T>(body: Record<string, unknown>, retry = true):
   })
   if (!res.ok) throw new Error(`Recipe proxy error: ${res.status}`)
   const json = (await res.json()) as ProxyResponse<T>
-  if (!json.ok && json.error === 'unauthorized' && retry && !Capacitor.isNativePlatform()) {
-    // トークン期限切れ → 再取得してリトライ
-    await requestAccessToken()
-    return callProxy<T>(body, false)
+  if (!json.ok && json.error === 'unauthorized' && retry) {
+    // トークン期限切れ → 取り直してリトライ（Android は中継の refreshAccessToken で取り直す）
+    if (await renewAccessToken().catch(() => false)) return callProxy<T>(body, false)
   }
   return json
 }

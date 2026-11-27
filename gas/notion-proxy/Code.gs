@@ -25,6 +25,8 @@
  *   { "action": "stockChange", "token": "...", "id": "T01", "delta": -1, "reason": "使った" } → data: 変更後の品目
  *   { "action": "exchangeAuthCode", "code": "<serverAuthCode>", "clientId": "<Web クライアントID>" }
  *     → data: { accessToken, expiresIn }（Android のログイン用。token は要らない。本人のアカウントでなければ断る）
+ *   { "action": "refreshAccessToken", "token": "<GoogleAuth.refresh() のトークン>", "clientId": "<Web クライアントID>" }
+ *     → data: { accessToken, expiresIn }（Android で Drive のトークンが切れたとき。保存しておいたリフレッシュトークンで取り直す）
  * 応答:
  *   { "ok": true, "data": { "version": 1, "recipes": [...], "fetchedAt": "..." } }
  *   { "ok": false, "error": "unauthorized" }
@@ -34,6 +36,8 @@ const NOTION_VERSION = '2022-06-28'
 const RECIPES_CACHE_KEY = 'recipes:v1'
 const RECIPES_CACHE_SECONDS = 300
 const AUTH_CACHE_SECONDS = 600
+// Android のログインで受け取ったリフレッシュトークンを置くスクリプトプロパティ（自動で書き込む）
+const REFRESH_TOKEN_PROP = 'GOOGLE_REFRESH_TOKEN'
 // CacheService は1値100KBまで。日本語はUTF-8で3バイトなので文字数で余裕を持って分割する
 const CACHE_CHUNK_CHARS = 30000
 
@@ -99,6 +103,10 @@ function doPost(e) {
     // ログイン前に呼ぶので、これだけはトークンなしで受け付ける（中で本人か確かめる）
     if (req.action === 'exchangeAuthCode') {
       return json_({ ok: true, data: exchangeAuthCode_(req.code, req.clientId) })
+    }
+    // Drive のトークンが切れているので、Drive の権限がない Android のトークンで本人か確かめる
+    if (req.action === 'refreshAccessToken') {
+      return json_({ ok: true, data: refreshAccessToken_(req.token, req.clientId) })
     }
     authorize_(req.token)
     switch (req.action) {
@@ -187,7 +195,55 @@ function exchangeAuthCode_(code, clientId) {
     revokeToken_(body.refresh_token || body.access_token)
     throw err
   }
-  // リフレッシュトークンはアプリに渡さない（Android は GoogleAuth.refresh() で取り直す）
+  // リフレッシュトークンはアプリに渡さず、ここにだけ置く（refreshAccessToken_ で使う）
+  if (body.refresh_token) {
+    PropertiesService.getScriptProperties().setProperty(REFRESH_TOKEN_PROP, body.refresh_token)
+  }
+  return { accessToken: body.access_token, expiresIn: body.expires_in }
+}
+
+// Android の Drive のトークン（1時間で切れる）を取り直す。
+// GoogleAuth.refresh() が返すトークンは profile/email だけで Drive には使えないが、本人確認には使える。
+// 本人で、同じ Google Cloud プロジェクトのクライアントに出されたトークンなら、
+// exchangeAuthCode_ で保存したリフレッシュトークンで Drive のトークンを取り直す
+function refreshAccessToken_(token, clientId) {
+  if (!token || typeof token !== 'string') throw new Error('unauthorized')
+  if (!clientId || typeof clientId !== 'string' || !/\.apps\.googleusercontent\.com$/.test(clientId)) {
+    throw new Error('clientId is invalid')
+  }
+  const info = UrlFetchApp.fetch(
+    'https://oauth2.googleapis.com/tokeninfo?access_token=' + encodeURIComponent(token),
+    { muteHttpExceptions: true }
+  )
+  if (info.getResponseCode() !== 200) throw new Error('unauthorized')
+  const ti = JSON.parse(info.getContentText() || '{}')
+  const allowed = prop_('ALLOWED_EMAIL').trim().toLowerCase()
+  if (String(ti.email || '').toLowerCase() !== allowed) throw new Error('forbidden')
+  // クライアントIDの先頭はプロジェクト番号。ほかのアプリに出されたトークンは受け付けない
+  const project = clientId.split('-')[0]
+  if (String(ti.aud || ti.azp || '').split('-')[0] !== project) throw new Error('forbidden')
+
+  const refreshToken = PropertiesService.getScriptProperties().getProperty(REFRESH_TOKEN_PROP)
+  if (!refreshToken) throw new Error('reauth_required')
+  const res = UrlFetchApp.fetch('https://oauth2.googleapis.com/token', {
+    method: 'post',
+    payload: {
+      client_id: clientId,
+      client_secret: prop_('GOOGLE_CLIENT_SECRET'),
+      refresh_token: refreshToken,
+      grant_type: 'refresh_token',
+    },
+    muteHttpExceptions: true,
+  })
+  const body = JSON.parse(res.getContentText() || '{}')
+  if (res.getResponseCode() !== 200 || !body.access_token) {
+    if (body.error === 'invalid_grant') {
+      // 取り消された・期限切れ。次のログインで新しいものが保存される
+      PropertiesService.getScriptProperties().deleteProperty(REFRESH_TOKEN_PROP)
+      throw new Error('reauth_required')
+    }
+    throw new Error('token refresh failed: ' + (body.error_description || body.error || res.getResponseCode()))
+  }
   return { accessToken: body.access_token, expiresIn: body.expires_in }
 }
 
