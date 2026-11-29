@@ -100,12 +100,12 @@ export default function Home() {
       ]} />
 
       <SectionTitle>今日やること</SectionTitle>
-      {/* 日用品（要購入・今週の棚卸し）：あるときだけ出る */}
-      <StockCard />
       {/* セルフケア */}
       <SelfCareCard />
       {/* ちょっとだけ運動 */}
       <QuickExerciseCard date={today} />
+      {/* 日用品（要購入・今週の棚卸し）：あるときだけ出る。棚卸しは週1・購入は月1なので一番下 */}
+      <StockCard />
 
       <SectionTitle>今日の数字</SectionTitle>
       {/* 今日のまとめ（カロリー＋体重・睡眠・歩数・運動） */}
