@@ -11,10 +11,13 @@ import { lookupBarcode, BarcodeNotFoundError, submitToOpenFoodFacts, toPer100g }
 import { getMealAdvice, getMealSuggestion } from '../lib/advice'
 import type { MealLog, FoodEntry, TemplateFoodItem, AdviceLog, MealSet } from '../types'
 import { nanoid } from 'nanoid'
-import { Camera, Pencil, Plus, Trash2, ChevronDown, ChevronUp, X, Sparkles, ScanBarcode, PackageSearch, CalendarRange, BookMarked, Upload, Search, BookOpen, Layers, History } from 'lucide-react'
+import { Camera, Pencil, Plus, Trash2, ChevronDown, ChevronUp, X, Sparkles, ScanBarcode, PackageSearch, CalendarRange, BookMarked, Upload, Search, BookOpen, Layers, History, Lightbulb } from 'lucide-react'
 import BarcodeScanner from '../components/BarcodeScanner'
 import { useBarcodeReader } from '../lib/useBarcodeReader'
 import { MealSetMode, MealHistoryMode, SaveAsSetForm } from '../components/MealQuickPick'
+import Collapsible from '../components/Collapsible'
+import PageMenu from '../components/PageMenu'
+import Sheet from '../components/Sheet'
 
 type MealType = 'breakfast' | 'lunch' | 'dinner' | 'snack'
 const MEAL_LABELS: Record<MealType, string> = {
@@ -331,6 +334,13 @@ function toFoodEntry(r: AiFoodResult): FoodEntry {
   }
 }
 
+type MealSheet = 'advice' | 'suggest'
+const MEAL_SHEET_TITLES: Record<MealSheet, string> = {
+  advice: 'AIアドバイス',
+  suggest: '残りの献立の提案',
+}
+const MEAL_ORDER_FOR_SUGGEST = ['breakfast', 'lunch', 'dinner'] as const
+
 export default function Meal() {
   const { data, saveData } = useAppStore()
   const navigate = useNavigate()
@@ -379,6 +389,7 @@ export default function Meal() {
   const [newTemplate, setNewTemplate] = useState(false)
 
   const hasApiKey = hasAiKey()
+  const [sheet, setSheet] = useState<MealSheet | null>(null)
   const templateFoods = data.templateFoods ?? []
   const mealSets = data.mealSets ?? []
   // 「セットとして保存」の入力欄を開いている対象（'results' = 追加前の一覧、それ以外は食事ログの id）
@@ -404,6 +415,11 @@ export default function Meal() {
       const order: MealType[] = ['breakfast', 'lunch', 'dinner', 'snack']
       return order.indexOf(a.mealType as MealType) - order.indexOf(b.mealType as MealType)
     })
+
+  // 右上メニューの AI アドバイスの対象：この画面で保存した食事、なければその日の最後の食事
+  const adviceTarget = (lastSavedLog && lastSavedLog.date === selectedDate)
+    ? lastSavedLog
+    : todayLogs.filter(m => !m.skipped && m.entries.length > 0).at(-1) ?? null
 
   const totals = todayLogs.reduce(
     (acc, log) => {
@@ -687,160 +703,17 @@ export default function Meal() {
   return (
     <div className="p-4 space-y-4">
 
+      {/* 右上メニュー：たまに使うもの */}
+      <PageMenu items={[
+        { id: 'mealplan', label: '週間献立プラン', icon: CalendarRange, onSelect: () => navigate('/mealplan') },
+        ...(hasApiKey ? [
+          { id: 'advice',  label: 'AIアドバイス',     icon: Sparkles, onSelect: () => setSheet('advice' as const) },
+          { id: 'suggest', label: '残りの献立の提案', icon: Lightbulb, onSelect: () => setSheet('suggest' as const) },
+        ] : []),
+      ]} />
+
       {/* 日付セレクター */}
       <DateSelector date={selectedDate} onChange={(d) => { setSelectedDate(d); reset() }} />
-
-      {/* 週間献立プランへのリンク */}
-      <button
-        onClick={() => navigate('/mealplan')}
-        className="w-full flex items-center gap-3 bg-gradient-to-r from-green-50 to-emerald-50 border border-green-200 rounded-2xl px-4 py-3 hover:from-green-100 hover:to-emerald-100 transition"
-      >
-        <CalendarRange size={20} className="text-green-600 shrink-0" />
-        <div className="flex-1 text-left">
-          <p className="text-sm font-semibold text-green-700">週間献立プランを作成</p>
-          <p className="text-xs text-green-600">目標カロリーに合わせた7日分の献立をAIが生成</p>
-        </div>
-        <span className="text-green-400 text-xs">›</span>
-      </button>
-
-      {/* AIアドバイス・献立提案（食事保存後に表示） */}
-      {hasApiKey && lastSavedLog && (
-        <div className="space-y-3">
-          {/* アドバイス */}
-          <div className="bg-gradient-to-r from-green-50 to-emerald-50 border border-green-200 rounded-2xl p-4">
-            <div className="flex items-center justify-between mb-2">
-              <div className="flex items-center gap-1.5">
-                <Sparkles size={14} className="text-green-500" />
-                <p className="text-xs font-semibold text-green-700">AI アドバイス</p>
-              </div>
-              <div className="flex items-center gap-2">
-                {advice && (
-                  <button onClick={() => setAdvice(null)} className="text-gray-300 hover:text-gray-400">
-                    <X size={13} />
-                  </button>
-                )}
-                <button
-                  onClick={async () => {
-                    setAdviceLoading(true)
-                    setAdvice(null)
-                    try {
-                      const currentData = useAppStore.getState().data
-                      const a = await getMealAdvice(lastSavedLog, currentData)
-                      if (a) {
-                        setAdvice(a)
-                        // adviceLogs に保存してカレンダーにも反映
-                        const date = lastSavedLog.date
-                        const existing = (currentData.adviceLogs ?? []).find(l => l.date === date)
-                        const log: AdviceLog = existing
-                          ? { ...existing, daily: a }
-                          : { id: nanoid(), date, createdAt: new Date().toISOString(), daily: a, weekly: '' }
-                        const rest = (currentData.adviceLogs ?? []).filter(l => l.date !== date)
-                        await saveData({ adviceLogs: [...rest, log] })
-                      }
-                    } finally {
-                      setAdviceLoading(false)
-                    }
-                  }}
-                  disabled={adviceLoading}
-                  className="text-xs text-green-600 hover:text-green-800 disabled:opacity-40 border border-green-300 rounded-lg px-2 py-0.5 transition"
-                >
-                  {adviceLoading ? '生成中...' : '取得'}
-                </button>
-              </div>
-            </div>
-            {adviceLoading
-              ? <p className="text-sm text-gray-400 animate-pulse">アドバイスを生成中...</p>
-              : advice
-                ? <p className="text-sm text-gray-700 whitespace-pre-line">{advice}</p>
-                : <p className="text-xs text-gray-400">「取得」を押すとこの食事へのアドバイスが表示されます</p>
-            }
-          </div>
-
-          {/* 残りの献立提案 */}
-          {(() => {
-            const MEAL_ORDER = ['breakfast', 'lunch', 'dinner'] as const
-            type MealOrderType = typeof MEAL_ORDER[number]
-            const registeredTypes = new Set(
-              useAppStore.getState().data.mealLogs.filter(m => m.date === selectedDate).map(m => m.mealType as MealOrderType)
-            )
-            const unregistered = MEAL_ORDER.filter(t => !registeredTypes.has(t))
-            if (unregistered.length === 0) return null
-            const LABELS: Record<string, string> = { breakfast: '朝食', lunch: '昼食', dinner: '夕食' }
-            return (
-              <div className="bg-gradient-to-r from-blue-50 to-sky-50 border border-blue-200 rounded-2xl p-4">
-                <div className="flex items-center justify-between mb-2">
-                  <div className="flex items-center gap-1.5">
-                    <Sparkles size={14} className="text-blue-500" />
-                    <p className="text-xs font-semibold text-blue-700">
-                      残りの献立提案（{unregistered.map(t => LABELS[t]).join('・')}）
-                    </p>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    {suggestion && (
-                      <button onClick={() => setSuggestion(null)} className="text-gray-300 hover:text-gray-400">
-                        <X size={13} />
-                      </button>
-                    )}
-                    <button
-                      onClick={async () => {
-                        setSuggestionLoading(true)
-                        setSuggestion(null)
-                        try {
-                          const s = await getMealSuggestion(useAppStore.getState().data)
-                          if (s) setSuggestion(s)
-                        } finally {
-                          setSuggestionLoading(false)
-                        }
-                      }}
-                      disabled={suggestionLoading}
-                      className="text-xs text-blue-600 hover:text-blue-800 disabled:opacity-40 border border-blue-300 rounded-lg px-2 py-0.5 transition"
-                    >
-                      {suggestionLoading ? '生成中...' : '取得'}
-                    </button>
-                  </div>
-                </div>
-                {suggestionLoading
-                  ? <p className="text-sm text-gray-400 animate-pulse">献立を提案中...</p>
-                  : suggestion
-                    ? <p className="text-sm text-gray-700 whitespace-pre-line">{suggestion}</p>
-                    : <p className="text-xs text-gray-400">「取得」を押すと残りの食事の献立を提案します</p>
-                }
-              </div>
-            )
-          })()}
-        </div>
-      )}
-
-      {/* 栄養サマリー */}
-      <div className="bg-white rounded-2xl p-4 shadow-sm">
-        <div className="flex justify-between items-center mb-3">
-          <h2 className="font-semibold text-gray-700">
-            {selectedDate === today ? '今日' : selectedDate}の栄養摂取
-          </h2>
-          <span className="text-xs text-gray-400">{selectedDate}</span>
-        </div>
-        <div className="flex justify-around text-center mb-3">
-          <div>
-            <p className="text-xl font-bold text-green-500">{totals.calories}</p>
-            <p className="text-xs text-gray-400">摂取 kcal</p>
-          </div>
-          <div>
-            <p className="text-xl font-bold text-gray-400">{goalCal}</p>
-            <p className="text-xs text-gray-400">目標 kcal</p>
-          </div>
-          <div>
-            <p className={`text-xl font-bold ${goalCal - totals.calories >= 0 ? 'text-blue-500' : 'text-red-400'}`}>
-              {goalCal - totals.calories}
-            </p>
-            <p className="text-xs text-gray-400">残り kcal</p>
-          </div>
-        </div>
-        <div className="space-y-2">
-          <NutrientBar label="タンパク質" value={totals.protein} unit="g" color="bg-blue-400"   low={goalProteinLow} high={goalProteinHigh} />
-          <NutrientBar label="脂質"       value={totals.fat}     unit="g" color="bg-yellow-400" low={goalFatLow}     high={goalFatHigh} />
-          <NutrientBar label="炭水化物"   value={totals.carbs}   unit="g" color="bg-orange-400" low={goalCarbsLow}   high={goalCarbsHigh} />
-        </div>
-      </div>
 
       {/* 食事追加 */}
       <div className="bg-white rounded-2xl p-4 shadow-sm">
@@ -877,49 +750,45 @@ export default function Meal() {
           </div>
         ) : mode === 'idle' ? (
           // 入力モード選択
-          <div className="grid grid-cols-2 gap-3">
+          <div>
+            <p className="text-xs text-gray-400 mb-2">追加のしかた</p>
+            <div className="flex flex-wrap gap-2">
             <button onClick={() => setMode('image')}
-              className="flex flex-col items-center gap-2 border-2 border-dashed border-green-200 rounded-xl py-5 text-green-600 hover:bg-green-50 transition">
-              <Camera size={28} />
-              <span className="text-sm font-medium">写真から解析</span>
-              <span className="text-xs text-gray-400">食事の写真を撮影・選択</span>
+              className="flex items-center gap-1.5 border border-green-200 rounded-full px-3 py-1.5 text-green-600 hover:bg-green-50 transition">
+              <Camera size={16} />
+              <span className="text-sm">写真から解析</span>
             </button>
             <button onClick={() => setMode('text')}
-              className="flex flex-col items-center gap-2 border-2 border-dashed border-blue-200 rounded-xl py-5 text-blue-600 hover:bg-blue-50 transition">
-              <Pencil size={28} />
-              <span className="text-sm font-medium">テキストで入力</span>
-              <span className="text-xs text-gray-400">食べた内容を自由記入</span>
+              className="flex items-center gap-1.5 border border-blue-200 rounded-full px-3 py-1.5 text-blue-600 hover:bg-blue-50 transition">
+              <Pencil size={16} />
+              <span className="text-sm">テキストで入力</span>
             </button>
             <button onClick={() => setMode('barcode')}
-              className="flex flex-col items-center gap-2 border-2 border-dashed border-purple-200 rounded-xl py-5 text-purple-600 hover:bg-purple-50 transition">
-              <ScanBarcode size={28} />
-              <span className="text-sm font-medium">バーコード</span>
-              <span className="text-xs text-gray-400">JANコードから取得</span>
+              className="flex items-center gap-1.5 border border-purple-200 rounded-full px-3 py-1.5 text-purple-600 hover:bg-purple-50 transition">
+              <ScanBarcode size={16} />
+              <span className="text-sm">バーコード</span>
             </button>
             <button onClick={() => setMode('template')}
-              className="flex flex-col items-center gap-2 border-2 border-dashed border-amber-200 rounded-xl py-5 text-amber-600 hover:bg-amber-50 transition">
-              <BookMarked size={28} />
-              <span className="text-sm font-medium">テンプレート</span>
-              <span className="text-xs text-gray-400">よく使う食品から追加</span>
+              className="flex items-center gap-1.5 border border-amber-200 rounded-full px-3 py-1.5 text-amber-600 hover:bg-amber-50 transition">
+              <BookMarked size={16} />
+              <span className="text-sm">テンプレート</span>
             </button>
             <button onClick={() => setMode('set')}
-              className="flex flex-col items-center gap-2 border-2 border-dashed border-orange-200 rounded-xl py-5 text-orange-600 hover:bg-orange-50 transition">
-              <Layers size={28} />
-              <span className="text-sm font-medium">いつものセット</span>
-              <span className="text-xs text-gray-400">まとめて登録した組み合わせ</span>
+              className="flex items-center gap-1.5 border border-orange-200 rounded-full px-3 py-1.5 text-orange-600 hover:bg-orange-50 transition">
+              <Layers size={16} />
+              <span className="text-sm">いつものセット</span>
             </button>
             <button onClick={() => setMode('history')}
-              className="flex flex-col items-center gap-2 border-2 border-dashed border-sky-200 rounded-xl py-5 text-sky-600 hover:bg-sky-50 transition">
-              <History size={28} />
-              <span className="text-sm font-medium">履歴</span>
-              <span className="text-xs text-gray-400">前に食べたものから選ぶ</span>
+              className="flex items-center gap-1.5 border border-sky-200 rounded-full px-3 py-1.5 text-sky-600 hover:bg-sky-50 transition">
+              <History size={16} />
+              <span className="text-sm">履歴</span>
             </button>
             <button onClick={() => navigate('/recipedb', { state: { fromMealType: mealType } })}
-              className="flex flex-col items-center gap-2 border-2 border-dashed border-teal-200 rounded-xl py-5 text-teal-600 hover:bg-teal-50 transition">
-              <BookOpen size={28} />
-              <span className="text-sm font-medium">レシピDB</span>
-              <span className="text-xs text-gray-400">登録レシピから追加</span>
+              className="flex items-center gap-1.5 border border-teal-200 rounded-full px-3 py-1.5 text-teal-600 hover:bg-teal-50 transition">
+              <BookOpen size={16} />
+              <span className="text-sm">レシピDB</span>
             </button>
+            </div>
           </div>
         ) : mode === 'text' ? (
           // テキスト入力モード
@@ -1309,6 +1178,153 @@ export default function Meal() {
             })}
           </div>
         </div>
+      )}
+
+      {/* 栄養のまとめ（開閉） */}
+      <Collapsible
+        id="meal-nutrition"
+        title={`${selectedDate === today ? '今日' : selectedDate}の栄養`}
+        summary={`${totals.calories.toLocaleString()} / 目標 ${goalCal.toLocaleString()} kcal`}
+      >
+        <div className="p-4">
+          <div className="flex justify-around text-center mb-3">
+            <div>
+              <p className="text-xl font-bold text-green-500">{totals.calories}</p>
+              <p className="text-xs text-gray-400">摂取 kcal</p>
+            </div>
+            <div>
+              <p className="text-xl font-bold text-gray-400">{goalCal}</p>
+              <p className="text-xs text-gray-400">目標 kcal</p>
+            </div>
+            <div>
+              <p className={`text-xl font-bold ${goalCal - totals.calories >= 0 ? 'text-blue-500' : 'text-red-400'}`}>
+                {goalCal - totals.calories}
+              </p>
+              <p className="text-xs text-gray-400">残り kcal</p>
+            </div>
+          </div>
+          <div className="space-y-2">
+            <NutrientBar label="タンパク質" value={totals.protein} unit="g" color="bg-blue-400"   low={goalProteinLow} high={goalProteinHigh} />
+            <NutrientBar label="脂質"       value={totals.fat}     unit="g" color="bg-yellow-400" low={goalFatLow}     high={goalFatHigh} />
+            <NutrientBar label="炭水化物"   value={totals.carbs}   unit="g" color="bg-orange-400" low={goalCarbsLow}   high={goalCarbsHigh} />
+          </div>
+        </div>
+      </Collapsible>
+
+      {sheet && (
+        <Sheet title={MEAL_SHEET_TITLES[sheet]} onClose={() => setSheet(null)}>
+          {sheet === 'advice' && !adviceTarget ? (
+            <p className="text-sm text-gray-400 px-1 py-4">この日の食事を記録すると使えます</p>
+          ) : sheet === 'advice' && adviceTarget ? (
+            <div className="bg-gradient-to-r from-green-50 to-emerald-50 border border-green-200 rounded-2xl p-4">
+              <div className="flex items-center justify-between mb-2">
+                <div className="flex items-center gap-1.5">
+                  <Sparkles size={14} className="text-green-500" />
+                  <p className="text-xs font-semibold text-green-700">AI アドバイス</p>
+                </div>
+                <div className="flex items-center gap-2">
+                  {advice && (
+                    <button onClick={() => setAdvice(null)} className="text-gray-300 hover:text-gray-400">
+                      <X size={13} />
+                    </button>
+                  )}
+                  <button
+                    onClick={async () => {
+                      setAdviceLoading(true)
+                      setAdvice(null)
+                      try {
+                        const currentData = useAppStore.getState().data
+                        const a = await getMealAdvice(adviceTarget, currentData)
+                        if (a) {
+                          setAdvice(a)
+                          // adviceLogs に保存してカレンダーにも反映
+                          const date = adviceTarget.date
+                          const existing = (currentData.adviceLogs ?? []).find(l => l.date === date)
+                          const log: AdviceLog = existing
+                            ? { ...existing, daily: a }
+                            : { id: nanoid(), date, createdAt: new Date().toISOString(), daily: a, weekly: '' }
+                          const rest = (currentData.adviceLogs ?? []).filter(l => l.date !== date)
+                          await saveData({ adviceLogs: [...rest, log] })
+                        }
+                      } finally {
+                        setAdviceLoading(false)
+                      }
+                    }}
+                    disabled={adviceLoading}
+                    className="text-xs text-green-600 hover:text-green-800 disabled:opacity-40 border border-green-300 rounded-lg px-2 py-0.5 transition"
+                  >
+                    {adviceLoading ? '生成中...' : '取得'}
+                  </button>
+                </div>
+              </div>
+              {adviceLoading
+                ? <p className="text-sm text-gray-400 animate-pulse">アドバイスを生成中...</p>
+                : advice
+                  ? <p className="text-sm text-gray-700 whitespace-pre-line">{advice}</p>
+                  : <p className="text-xs text-gray-400">「取得」を押すとこの食事へのアドバイスが表示されます</p>
+              }
+            </div>
+          ) : (
+            <>
+              {/* 残りの献立提案 */}
+              {(() => {
+                const MEAL_ORDER = ['breakfast', 'lunch', 'dinner'] as const
+                type MealOrderType = typeof MEAL_ORDER[number]
+                const registeredTypes = new Set(
+                  useAppStore.getState().data.mealLogs.filter(m => m.date === selectedDate).map(m => m.mealType as MealOrderType)
+                )
+                const unregistered = MEAL_ORDER.filter(t => !registeredTypes.has(t))
+                if (unregistered.length === 0) return null
+                const LABELS: Record<string, string> = { breakfast: '朝食', lunch: '昼食', dinner: '夕食' }
+                return (
+                  <div className="bg-gradient-to-r from-blue-50 to-sky-50 border border-blue-200 rounded-2xl p-4">
+                    <div className="flex items-center justify-between mb-2">
+                      <div className="flex items-center gap-1.5">
+                        <Sparkles size={14} className="text-blue-500" />
+                        <p className="text-xs font-semibold text-blue-700">
+                          残りの献立提案（{unregistered.map(t => LABELS[t]).join('・')}）
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        {suggestion && (
+                          <button onClick={() => setSuggestion(null)} className="text-gray-300 hover:text-gray-400">
+                            <X size={13} />
+                          </button>
+                        )}
+                        <button
+                          onClick={async () => {
+                            setSuggestionLoading(true)
+                            setSuggestion(null)
+                            try {
+                              const s = await getMealSuggestion(useAppStore.getState().data)
+                              if (s) setSuggestion(s)
+                            } finally {
+                              setSuggestionLoading(false)
+                            }
+                          }}
+                          disabled={suggestionLoading}
+                          className="text-xs text-blue-600 hover:text-blue-800 disabled:opacity-40 border border-blue-300 rounded-lg px-2 py-0.5 transition"
+                        >
+                          {suggestionLoading ? '生成中...' : '取得'}
+                        </button>
+                      </div>
+                    </div>
+                    {suggestionLoading
+                      ? <p className="text-sm text-gray-400 animate-pulse">献立を提案中...</p>
+                      : suggestion
+                        ? <p className="text-sm text-gray-700 whitespace-pre-line">{suggestion}</p>
+                        : <p className="text-xs text-gray-400">「取得」を押すと残りの食事の献立を提案します</p>
+                    }
+                  </div>
+                )
+              })()}
+              {/* 残りの食事がないときは提案が出ないので、そのことを伝える */}
+              {MEAL_ORDER_FOR_SUGGEST.every(t => todayLogs.some(m => m.mealType === t)) && (
+                <p className="text-sm text-gray-400 px-1 py-4">朝食・昼食・夕食がすべて記録済みです</p>
+              )}
+            </>
+          )}
+        </Sheet>
       )}
     </div>
   )

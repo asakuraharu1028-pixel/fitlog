@@ -3,6 +3,7 @@ import { NavLink, Outlet, useLocation } from 'react-router-dom'
 import { Home, Utensils, Dumbbell, Scale, LayoutGrid } from 'lucide-react'
 import { useAppStore } from '../lib/store'
 import { MENU_PATHS } from '../lib/menu'
+import { useHeaderSlot } from '../lib/pageMenu'
 import { isNative, signIn, signInSilent } from '../lib/auth'
 
 /**
@@ -59,16 +60,21 @@ const navItems = [
 export default function Layout() {
   const { isSaving, driveError } = useAppStore()
   const { pathname } = useLocation()
+  const setHeaderSlot = useHeaderSlot(s => s.setEl)
   // カレンダー・レポート・献立・設定などはメニューから開くので、そのときはメニュータブを選択中にする
   const inMenu = MENU_PATHS.some(p => pathname === p || pathname.startsWith(p + '/'))
 
   return (
     <div className="min-h-screen flex flex-col bg-gray-50 max-w-lg mx-auto">
-      <header className="bg-white/90 backdrop-blur border-b border-gray-100 px-4 py-3 flex items-center justify-between sticky top-0 z-10">
+      <header className="bg-white/90 backdrop-blur border-b border-gray-100 px-4 py-2 min-h-[52px] flex items-center justify-between sticky top-0 z-10">
         <h1 className="text-lg font-bold text-green-600">🥗 FitLog</h1>
-        {isSaving && (
-          <span className="text-xs text-gray-400">保存中...</span>
-        )}
+        <div className="flex items-center gap-2">
+          {isSaving && (
+            <span className="text-xs text-gray-400">保存中...</span>
+          )}
+          {/* 各画面の右上メニュー（PageMenu）がここに入る */}
+          <div ref={setHeaderSlot} className="-mr-2" />
+        </div>
       </header>
       {driveError && <DriveErrorBanner message={driveError} />}
 

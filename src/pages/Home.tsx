@@ -11,9 +11,12 @@ import QuickExerciseCard from '../components/QuickExerciseCard'
 import SelfCareCard from '../components/SelfCareCard'
 import RewardCard from '../components/RewardCard'
 import StockCard from '../components/StockCard'
+import Collapsible from '../components/Collapsible'
+import PageMenu from '../components/PageMenu'
+import Sheet from '../components/Sheet'
 import { isNative } from '../lib/auth'
 import { syncHealthConnect, useHcSyncStore, type HcSyncResult } from '../lib/hcsync'
-import { Sparkles, RefreshCw, Moon, Footprints, Dumbbell, Trophy, Scale, Plus, ChevronDown } from 'lucide-react'
+import { Sparkles, RefreshCw, Moon, Footprints, Dumbbell, Trophy, Scale, Plus, ChevronDown, Flame, Gift } from 'lucide-react'
 import type { AppData, MealLog } from '../types'
 
 function todayStr() {
@@ -82,56 +85,86 @@ export default function Home() {
   const goalCarbsLow    = Math.round(Math.max(0, goal - goalProteinHigh * 4 - goalFatHigh * 9) / 4)
   const goalCarbsHigh   = Math.round(Math.max(0, goal - goalProteinLow  * 4 - goalFatLow  * 9) / 4)
 
+  const mealCount = todayMeals.filter(m => !m.skipped && m.entries.length > 0).length
+  const [sheet, setSheet] = useState<HomeSheet | null>(null)
+
   return (
     <div className="p-4 space-y-4">
 
-      {/* 今日のまとめ（カロリー＋体重・睡眠・歩数・運動） */}
-      <TodaySummaryCard
-        goal={goal}
-        caloriesIn={totalCaloriesIn}
-        caloriesOut={totalCaloriesOut}
-        remaining={remaining}
-        weight={todayBody?.weight}
-        bodyFatPct={todayBody?.bodyFatPct}
-        sleepMin={totalSleepMin}
-        steps={displayStepLog ? todaySteps : undefined}
-        stepsLabel={stepsIsToday || !displayStepLog ? '歩数' : `歩数(${displayStepLog.date.slice(5).replace('-', '/')})`}
-        exerciseKcal={exerciseKcal}
-        exerciseCount={todayCardio.length + todayStrength.length}
-      />
+      {/* 右上メニュー：ときどき見るもの */}
+      <PageMenu items={[
+        { id: 'streak',  label: '連続記録',     icon: Flame,    onSelect: () => setSheet('streak') },
+        { id: 'reward',  label: 'ごほうび',     icon: Gift,     onSelect: () => setSheet('reward') },
+        { id: 'trophy',  label: 'トロフィー',   icon: Trophy,   onSelect: () => setSheet('trophy') },
+        { id: 'advice',  label: 'AIアドバイス', icon: Sparkles, onSelect: () => setSheet('advice') },
+      ]} />
 
+      <SectionTitle>今日やること</SectionTitle>
       {/* 日用品（要購入・今週の棚卸し）：あるときだけ出る */}
       <StockCard />
-
-      <SectionTitle>習慣</SectionTitle>
-      {/* 連続記録 */}
-      <StreakCard data={data} today={today} />
-      {/* セルフケア（歯磨き・入浴・スキンケア） */}
+      {/* セルフケア */}
       <SelfCareCard />
       {/* ちょっとだけ運動 */}
       <QuickExerciseCard date={today} />
 
-      <SectionTitle>食事</SectionTitle>
-      <MealSummaryCard
-        meals={todayMeals}
-        totals={{ protein: totalProtein, fat: totalFat, carbs: totalCarbs, salt: totalSaltG }}
-        goals={{
-          protein: [goalProteinLow, goalProteinHigh],
-          fat:     [goalFatLow, goalFatHigh],
-          carbs:   [goalCarbsLow, goalCarbsHigh],
-        }}
-      />
+      <SectionTitle>今日の数字</SectionTitle>
+      {/* 今日のまとめ（カロリー＋体重・睡眠・歩数・運動） */}
+      <Collapsible
+        id="home-summary"
+        title="今日のまとめ"
+        summary={remaining < 0
+          ? `${Math.abs(remaining).toLocaleString()} kcal オーバー`
+          : `残り ${remaining.toLocaleString()} kcal`}
+      >
+        <TodaySummaryCard
+          goal={goal}
+          caloriesIn={totalCaloriesIn}
+          caloriesOut={totalCaloriesOut}
+          remaining={remaining}
+          weight={todayBody?.weight}
+          bodyFatPct={todayBody?.bodyFatPct}
+          sleepMin={totalSleepMin}
+          steps={displayStepLog ? todaySteps : undefined}
+          stepsLabel={stepsIsToday || !displayStepLog ? '歩数' : `歩数(${displayStepLog.date.slice(5).replace('-', '/')})`}
+          exerciseKcal={exerciseKcal}
+          exerciseCount={todayCardio.length + todayStrength.length}
+        />
+      </Collapsible>
+      <Collapsible
+        id="home-meal"
+        title="食事"
+        summary={mealCount > 0 ? `${mealCount}食・${totalCaloriesIn.toLocaleString()} kcal` : '未記録'}
+      >
+        <MealSummaryCard
+          meals={todayMeals}
+          totals={{ protein: totalProtein, fat: totalFat, carbs: totalCarbs, salt: totalSaltG }}
+          goals={{
+            protein: [goalProteinLow, goalProteinHigh],
+            fat:     [goalFatLow, goalFatHigh],
+            carbs:   [goalCarbsLow, goalCarbsHigh],
+          }}
+        />
+      </Collapsible>
 
-      <SectionTitle>ごほうび・ふりかえり</SectionTitle>
-      {/* ご褒美 */}
-      <RewardCard />
-      {/* トロフィー */}
-      <TrophySection data={data} />
-      {/* AIアドバイス */}
-      <AdviceCard today={today} />
+      {sheet && (
+        <Sheet title={HOME_SHEET_TITLES[sheet]} onClose={() => setSheet(null)}>
+          {sheet === 'streak' && <StreakCard data={data} today={today} />}
+          {sheet === 'reward' && <RewardCard />}
+          {sheet === 'trophy' && <TrophySection data={data} />}
+          {sheet === 'advice' && <AdviceCard today={today} />}
+        </Sheet>
+      )}
 
     </div>
   )
+}
+
+type HomeSheet = 'streak' | 'reward' | 'trophy' | 'advice'
+const HOME_SHEET_TITLES: Record<HomeSheet, string> = {
+  streak: '連続記録',
+  reward: 'ごほうび',
+  trophy: 'トロフィー',
+  advice: 'AIアドバイス',
 }
 
 function SectionTitle({ children }: { children: ReactNode }) {
@@ -160,7 +193,7 @@ function TodaySummaryCard({
   const over = remaining < 0
 
   return (
-    <div className="bg-white rounded-2xl shadow-sm overflow-hidden">
+    <>
       <div className="bg-gradient-to-br from-green-500 to-emerald-600 text-white p-4">
         <p className="text-xs text-white/80">
           {new Date().toLocaleDateString('ja-JP', { month: 'long', day: 'numeric', weekday: 'short' })}
@@ -211,7 +244,7 @@ function TodaySummaryCard({
         />
       </div>
       {isNative && <HcSyncBar />}
-    </div>
+    </>
   )
 }
 
@@ -287,7 +320,7 @@ function MealSummaryCard({
   const [openType, setOpenType] = useState<MealLog['mealType'] | null>(null)
 
   return (
-    <div className="bg-white rounded-2xl p-4 shadow-sm">
+    <div className="p-4">
       {/* PFC・塩分 */}
       <div className="grid grid-cols-2 gap-x-4 gap-y-2.5">
         <NutrientBar label="たんぱく質" value={totals.protein} low={goals.protein[0]} high={goals.protein[1]} color="bg-blue-400" />
@@ -485,7 +518,7 @@ function AdviceCard({ today }: { today: string }) {
 function TrophySection({ data }: { data: AppData }) {
   const trophies = computeTrophies(data)
   const earned   = trophies.filter(t => t.earned)
-  const [open, setOpen] = useState(false)
+  const [open, setOpen] = useState(true)
 
   return (
     <div className="bg-white rounded-2xl p-4 shadow-sm">
