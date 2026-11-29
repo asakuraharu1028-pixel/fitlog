@@ -14,6 +14,10 @@ import StockCard from '../components/StockCard'
 import Collapsible from '../components/Collapsible'
 import PageMenu from '../components/PageMenu'
 import Sheet from '../components/Sheet'
+import { useOpenState } from '../lib/openState'
+import { careLogOn, resolveCareItems } from '../lib/selfcare'
+import { hasExerciseOn } from '../lib/quickexercise'
+import { useStockStore } from '../lib/stock'
 import { isNative } from '../lib/auth'
 import { syncHealthConnect, useHcSyncStore, type HcSyncResult } from '../lib/hcsync'
 import { Sparkles, RefreshCw, Moon, Footprints, Dumbbell, Trophy, Scale, Plus, ChevronDown, Flame, Gift } from 'lucide-react'
@@ -86,6 +90,18 @@ export default function Home() {
   const goalCarbsHigh   = Math.round(Math.max(0, goal - goalProteinLow  * 4 - goalFatLow  * 9) / 4)
 
   const mealCount = todayMeals.filter(m => !m.skipped && m.entries.length > 0).length
+
+  // 「今日やること」を閉じているときの要点
+  const [todoOpen, toggleTodo] = useOpenState('home-todo', true)
+  const stockStatus = useStockStore(s => s.status)
+  const careActive = resolveCareItems(data).filter(i => i.status === 'growing' || i.status === 'established')
+  const careDone = careActive.filter(i => careLogOn(data, i.id, today)).length
+  const todoSummary = [
+    careActive.length > 0 ? `セルフケア ${careDone}/${careActive.length}` : null,
+    `運動 ${hasExerciseOn(data, today) ? '済み' : 'まだ'}`,
+    stockStatus && stockStatus.low.length > 0 ? `要購入 ${stockStatus.low.length}件` : null,
+    stockStatus?.stocktake ? '棚卸しあり' : null,
+  ].filter(Boolean).join('・')
   const [sheet, setSheet] = useState<HomeSheet | null>(null)
 
   return (
@@ -99,13 +115,16 @@ export default function Home() {
         { id: 'advice',  label: 'AIアドバイス', icon: Sparkles, onSelect: () => setSheet('advice') },
       ]} />
 
-      <SectionTitle>今日やること</SectionTitle>
-      {/* セルフケア */}
-      <SelfCareCard />
-      {/* ちょっとだけ運動 */}
-      <QuickExerciseCard date={today} />
-      {/* 日用品（要購入・今週の棚卸し）：あるときだけ出る。棚卸しは週1・購入は月1なので一番下 */}
-      <StockCard />
+      {/* 今日やること：区切りごと閉じられる。中のカードも1つずつ開閉できる */}
+      <SectionToggle title="今日やること" summary={todoSummary} open={todoOpen} onToggle={toggleTodo} />
+      {todoOpen && <>
+        {/* セルフケア */}
+        <SelfCareCard />
+        {/* ちょっとだけ運動 */}
+        <QuickExerciseCard date={today} />
+        {/* 日用品（要購入・今週の棚卸し）：あるときだけ出る。棚卸しは週1・購入は月1なので一番下 */}
+        <StockCard />
+      </>}
 
       <SectionTitle>今日の数字</SectionTitle>
       {/* 今日のまとめ（カロリー＋体重・睡眠・歩数・運動） */}
@@ -169,6 +188,22 @@ const HOME_SHEET_TITLES: Record<HomeSheet, string> = {
 
 function SectionTitle({ children }: { children: ReactNode }) {
   return <h2 className="text-xs font-semibold text-gray-400 px-1 pt-2 -mb-1">{children}</h2>
+}
+
+/** 押すと区切りの中身をまとめて開閉する見出し。閉じているときは要点を横に出す */
+function SectionToggle({ title, summary, open, onToggle }: { title: string; summary: string; open: boolean; onToggle: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onToggle}
+      aria-expanded={open}
+      className={`w-full flex items-center gap-2 px-1 pt-2 text-left ${open ? '-mb-1' : ''}`}
+    >
+      <h2 className="text-xs font-semibold text-gray-400 shrink-0">{title}</h2>
+      {!open && <span className="min-w-0 text-xs text-gray-400 truncate">{summary}</span>}
+      <ChevronDown size={14} className={`text-gray-300 shrink-0 ml-auto transition ${open ? 'rotate-180' : ''}`} />
+    </button>
+  )
 }
 
 function TodaySummaryCard({

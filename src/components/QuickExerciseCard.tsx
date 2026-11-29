@@ -4,6 +4,8 @@ import { localDateStr } from '../lib/utils'
 import { computeExerciseStreak } from '../lib/streak'
 import { QUICK_EXERCISES, buildQuickExerciseUpdate, hasExerciseOn, type QuickExercise } from '../lib/quickexercise'
 import { Zap } from 'lucide-react'
+import { CardToggleTitle } from './Collapsible'
+import { useOpenState } from '../lib/openState'
 
 /** 「ちょっとだけ運動」をワンタップで記録するカード */
 export default function QuickExerciseCard({ date = localDateStr() }: { date?: string }) {
@@ -14,6 +16,7 @@ export default function QuickExerciseCard({ date = localDateStr() }: { date?: st
   const isToday = date === localDateStr()
   // 運動の連続記録は、表示中の日付ではなく実際の今日を基準にする
   const streak = computeExerciseStreak(data)
+  const [open, toggleOpen] = useOpenState('home-quickexercise', true)
 
   const handleTap = async (q: QuickExercise) => {
     if (savingId) return
@@ -39,16 +42,20 @@ export default function QuickExerciseCard({ date = localDateStr() }: { date?: st
 
   return (
     <div className="bg-white rounded-2xl p-4 shadow-sm">
-      <div className="flex items-center justify-between mb-1">
-        <div className="flex items-center gap-1.5">
-          <Zap size={16} className="text-amber-500" />
-          <h2 className="font-semibold text-gray-700">ちょっとだけ運動</h2>
-        </div>
-        <div className="text-right">
+      <div className={`flex items-center justify-between gap-2 ${open ? 'mb-1' : ''}`}>
+        <CardToggleTitle
+          icon={<Zap size={16} className="text-amber-500 shrink-0" />}
+          title="ちょっとだけ運動"
+          summary={doneToday ? '済み' : 'まだ'}
+          open={open}
+          onToggle={toggleOpen}
+        />
+        <div className="text-right shrink-0">
           <p className="text-sm font-bold text-orange-500">💪 {streak.current}日連続</p>
-          <p className="text-[10px] text-gray-400">最長 {streak.best}日・🧊残り{streak.freezesLeftThisWeek}回/週</p>
+          {open && <p className="text-[10px] text-gray-400">最長 {streak.best}日・🧊残り{streak.freezesLeftThisWeek}回/週</p>}
         </div>
       </div>
+      {open && <>
       <p className={`text-xs mb-3 ${doneToday ? 'text-green-600' : 'text-orange-500 font-semibold'}`}>
         {message}
       </p>
@@ -66,6 +73,7 @@ export default function QuickExerciseCard({ date = localDateStr() }: { date?: st
           </button>
         ))}
       </div>
+      </>}
     </div>
   )
 }

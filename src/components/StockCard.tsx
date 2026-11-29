@@ -1,10 +1,13 @@
 import { Package, RefreshCw } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { amazonUrl, isStockConfigured, useStockStore } from '../lib/stock'
+import { CardToggleTitle } from './Collapsible'
+import { useOpenState } from '../lib/openState'
 
 /** 日用品の在庫（家計簿GAS）：要購入の品目と、今週棚卸しする保管場所。どちらもなければ出さない */
 export default function StockCard() {
   const { status, error, loading, refresh } = useStockStore()
+  const [open, toggleOpen] = useOpenState('home-stock', true)
   if (!isStockConfigured()) return null
   if (!status) {
     return error ? <p className="text-xs text-gray-400 px-1">日用品の在庫を読めませんでした（{error}）</p> : null
@@ -14,11 +17,17 @@ export default function StockCard() {
 
   return (
     <div className="bg-white rounded-2xl p-4 shadow-sm">
-      <div className="flex items-center justify-between mb-2">
-        <div className="flex items-center gap-1.5">
-          <Package size={16} className="text-amber-500" />
-          <h2 className="font-semibold text-gray-700">日用品</h2>
-        </div>
+      <div className={`flex items-center justify-between gap-2 ${open ? 'mb-2' : ''}`}>
+        <CardToggleTitle
+          icon={<Package size={16} className="text-amber-500 shrink-0" />}
+          title="日用品"
+          summary={[
+            status.low.length > 0 ? `要購入 ${status.low.length}件` : null,
+            st ? '棚卸しあり' : null,
+          ].filter(Boolean).join('・')}
+          open={open}
+          onToggle={toggleOpen}
+        />
         <button
           onClick={() => refresh(true)}
           disabled={loading}
@@ -29,7 +38,7 @@ export default function StockCard() {
         </button>
       </div>
 
-      {status.low.length > 0 && (
+      {open && status.low.length > 0 && (
         <div className="mb-3">
           <p className="text-xs text-gray-500 mb-1">🛒 要購入</p>
           <ul className="space-y-1.5">
@@ -56,7 +65,7 @@ export default function StockCard() {
         </div>
       )}
 
-      {st && (
+      {open && st && (
         <Link
           to={`/stock?place=${encodeURIComponent(st.placeId)}`}
           className="flex items-center gap-2 rounded-xl bg-amber-50 border border-amber-200 px-3 py-2.5"

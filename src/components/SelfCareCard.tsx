@@ -5,6 +5,8 @@ import { localDateStr } from '../lib/utils'
 import { buildCareToggle, careLogOn, computeCareStats, resolveCareItems } from '../lib/selfcare'
 import type { CareItem, CareLog } from '../types'
 import { Sparkles } from 'lucide-react'
+import { CardToggleTitle } from './Collapsible'
+import { useOpenState } from '../lib/openState'
 
 /** 歯磨き・入浴・スキンケアなどをワンタップで記録するカード */
 export default function SelfCareCard() {
@@ -14,6 +16,13 @@ export default function SelfCareCard() {
   const items = resolveCareItems(data)
   const growing = items.filter(i => i.status === 'growing')
   const established = items.filter(i => i.status === 'established')
+  const [open, toggleOpen] = useOpenState('home-selfcare', true)
+  // 閉じているときの要点：今日の記録の有無
+  const active = [...growing, ...established]
+  const doneCount = active.filter(i => careLogOn(data, i.id, today)).length
+  const summary = active.length === 0 ? '項目を選ぶ'
+    : active.length === 1 ? `${active[0].label} ${doneCount > 0 ? '済み' : 'まだ'}`
+    : `${doneCount}/${active.length} 済み`
 
   const toggle = async (itemId: string, level: CareLog['level']) => {
     if (busy) return
@@ -33,15 +42,18 @@ export default function SelfCareCard() {
 
   return (
     <div className="bg-white rounded-2xl p-4 shadow-sm">
-      <div className="flex items-center justify-between mb-2">
-        <div className="flex items-center gap-1.5">
-          <Sparkles size={16} className="text-sky-500" />
-          <h2 className="font-semibold text-gray-700">セルフケア</h2>
-        </div>
-        <Link to="/settings?s=habit" className="text-xs text-gray-400 underline">項目を編集</Link>
+      <div className={`flex items-center justify-between gap-2 ${open ? 'mb-2' : ''}`}>
+        <CardToggleTitle
+          icon={<Sparkles size={16} className="text-sky-500 shrink-0" />}
+          title="セルフケア"
+          summary={summary}
+          open={open}
+          onToggle={toggleOpen}
+        />
+        {open && <Link to="/settings?s=habit" className="text-xs text-gray-400 underline shrink-0">項目を編集</Link>}
       </div>
 
-      {growing.length === 0 && established.length === 0 ? (
+      {open && (growing.length === 0 && established.length === 0 ? (
         <Chooser items={items} onStart={start} />
       ) : (
         <div className="space-y-3">
@@ -71,7 +83,7 @@ export default function SelfCareCard() {
             </div>
           )}
         </div>
-      )}
+      ))}
     </div>
   )
 }
