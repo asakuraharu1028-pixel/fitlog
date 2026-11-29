@@ -1,5 +1,6 @@
 import type { AppData } from '../types'
 import { localDateStr } from './utils'
+import { stepExerciseDates } from './steps'
 
 /** 1週間（月〜日）に使えるフリーズ回数 */
 export const FREEZES_PER_WEEK = 1
@@ -24,7 +25,7 @@ export type StreakCategory = 'exercise' | 'meal' | 'body' | 'habit'
 export const STREAK_CATEGORIES: StreakCategory[] = ['exercise', 'meal', 'body', 'habit']
 
 export const STREAK_CATEGORY_META: Record<StreakCategory, { icon: string; label: string; hint: string }> = {
-  exercise: { icon: '💪', label: '運動',      hint: '有酸素か筋トレを1つ記録' },
+  exercise: { icon: '💪', label: '運動',      hint: '有酸素か筋トレを1つ記録（5,000歩以上歩いた日もOK）' },
   meal:     { icon: '🍽️', label: '食事',      hint: '1食だけでも記録（「食べなかった」もOK）' },
   body:     { icon: '⚖️', label: '体重・睡眠', hint: '体重を量るか、Health Connect の睡眠が同期されればOK' },
   habit:    { icon: '✨', label: '習慣',      hint: 'セルフケアを1つ記録（最低ラインでもOK）' },
@@ -53,9 +54,11 @@ export function categoryDates(data: AppData, category: StreakCategory): Readonly
 function buildCategoryDates(data: AppData, category: StreakCategory): Set<string> {
   switch (category) {
     case 'exercise':
+      // 5,000歩以上歩いた日も運動した日に数える（lib/steps.ts）
       return new Set([
         ...data.cardioLogs.map(c => c.date),
         ...data.strengthLogs.map(s => s.date),
+        ...stepExerciseDates(data),
       ])
     case 'meal':
       return new Set(data.mealLogs.map(m => m.date))

@@ -4,6 +4,10 @@ import { localDateStr } from '../lib/utils'
 import DateSelector from '../components/DateSelector'
 import QuickExerciseCard from '../components/QuickExerciseCard'
 import RepeatLastCard from '../components/RepeatLastCard'
+import Collapsible from '../components/Collapsible'
+import PageMenu from '../components/PageMenu'
+import Sheet from '../components/Sheet'
+import { STEPS_EXERCISE_THRESHOLD, stepsKcalOn, stepsOn } from '../lib/steps'
 import {
   CARDIO_DB, STRENGTH_DB,
   calcCardioCalories, calcStrengthCalories, calcVolume, calcTreadmillMet,
@@ -54,9 +58,23 @@ export default function Exercise() {
   const todayCardio   = data.cardioLogs.filter((c) => c.date === selectedDate)
   const todayStrength = data.strengthLogs.filter((s) => s.date === selectedDate)
 
+  // 歩数の分（体重 × 歩数 × 0.0005 kcal）も消費 kcal に入れる
+  const daySteps  = stepsOn(data, selectedDate)
+  const stepsKcal = stepsKcalOn(data, selectedDate)
   const totalBurned =
     todayCardio.reduce((s, c) => s + c.caloriesBurned, 0) +
-    todayStrength.reduce((s, t) => s + (t.estimatedCalories ?? 0), 0)
+    todayStrength.reduce((s, t) => s + (t.estimatedCalories ?? 0), 0) +
+    stepsKcal
+
+  // 右上メニューの AI アドバイスの対象：この画面で保存した運動、なければその日の最後の運動
+  const [sheet, setSheet] = useState(false)
+  const lastOfDay: { log: CardioLog | StrengthLog; type: 'cardio' | 'strength' } | null =
+    todayStrength.length > 0 ? { log: todayStrength[todayStrength.length - 1], type: 'strength' }
+    : todayCardio.length > 0 ? { log: todayCardio[todayCardio.length - 1], type: 'cardio' }
+    : null
+  const adviceTarget = lastSavedLog && lastSavedType && lastSavedLog.date === selectedDate
+    ? { log: lastSavedLog, type: lastSavedType }
+    : lastOfDay
 
   // 有酸素保存
   const handleCardioSave = async () => {
@@ -143,6 +161,11 @@ export default function Exercise() {
   return (
     <div className="p-4 space-y-4">
 
+      {/* 右上メニュー：たまに使うもの */}
+      <PageMenu items={hasApiKey ? [
+        { id: 'advice', label: 'AIアドバイス', icon: Sparkles, onSelect: () => setSheet(true) },
+      ] : []} />
+
       {/* 日付セレクター */}
       <DateSelector date={selectedDate} onChange={setSelectedDate} />
 
@@ -151,71 +174,6 @@ export default function Exercise() {
 
       {/* 前回と同じ（日付を変えたら記録済み表示をリセット） */}
       <RepeatLastCard key={selectedDate} date={selectedDate} />
-
-      {/* AIアドバイス（運動保存後に表示） */}
-      {hasApiKey && lastSavedLog && (
-        <div className="bg-gradient-to-r from-orange-50 to-amber-50 border border-orange-200 rounded-2xl p-4">
-          <div className="flex items-center justify-between mb-2">
-            <div className="flex items-center gap-1.5">
-              <Sparkles size={14} className="text-orange-500" />
-              <p className="text-xs font-semibold text-orange-700">AI アドバイス</p>
-            </div>
-            <div className="flex items-center gap-2">
-              {advice && (
-                <button onClick={() => setAdvice(null)} className="text-gray-300 hover:text-gray-400">
-                  <X size={13} />
-                </button>
-              )}
-              <button
-                onClick={async () => {
-                  setAdviceLoading(true)
-                  setAdvice(null)
-                  try {
-                    const currentData = useAppStore.getState().data
-                    const a = lastSavedType === 'cardio'
-                      ? await getCardioAdvice(lastSavedLog as CardioLog, currentData)
-                      : await getStrengthAdvice(lastSavedLog as StrengthLog, currentData)
-                    if (a) setAdvice(a)
-                  } finally {
-                    setAdviceLoading(false)
-                  }
-                }}
-                disabled={adviceLoading}
-                className="text-xs text-orange-600 hover:text-orange-800 disabled:opacity-40 border border-orange-300 rounded-lg px-2 py-0.5 transition"
-              >
-                {adviceLoading ? '生成中...' : '取得'}
-              </button>
-            </div>
-          </div>
-          {adviceLoading
-            ? <p className="text-sm text-gray-400 animate-pulse">アドバイスを生成中...</p>
-            : advice
-              ? <p className="text-sm text-gray-700 whitespace-pre-line">{advice}</p>
-              : <p className="text-xs text-gray-400">「取得」を押すとこの運動へのアドバイスが表示されます</p>
-          }
-        </div>
-      )}
-
-      {/* サマリー */}
-      <div className="bg-white rounded-2xl p-4 shadow-sm">
-        <h2 className="font-semibold text-gray-700 mb-3">
-          {selectedDate === today ? '今日' : selectedDate}の運動
-        </h2>
-        <div className="flex justify-around text-center">
-          <div>
-            <p className="text-2xl font-bold text-orange-500">{totalBurned}</p>
-            <p className="text-xs text-gray-400">消費 kcal</p>
-          </div>
-          <div>
-            <p className="text-2xl font-bold text-blue-500">{todayCardio.length}</p>
-            <p className="text-xs text-gray-400">有酸素</p>
-          </div>
-          <div>
-            <p className="text-2xl font-bold text-purple-500">{todayStrength.length}</p>
-            <p className="text-xs text-gray-400">筋トレ種目</p>
-          </div>
-        </div>
-      </div>
 
       {/* タブ */}
       <div className="flex bg-gray-100 rounded-xl p-1">
@@ -478,6 +436,88 @@ export default function Exercise() {
             </div>
           )}
         </>
+      )}
+      {/* 今日の運動（開閉）：消費 kcal には歩数の分も入れる */}
+      <Collapsible
+        id="exercise-summary"
+        title={`${selectedDate === today ? '今日' : selectedDate}の運動`}
+        summary={`${totalBurned.toLocaleString()} kcal`}
+      >
+        <div className="p-4">
+          <div className="flex justify-around text-center">
+            <div>
+              <p className="text-2xl font-bold text-orange-500">{totalBurned}</p>
+              <p className="text-xs text-gray-400">消費 kcal</p>
+            </div>
+            <div>
+              <p className="text-2xl font-bold text-blue-500">{todayCardio.length}</p>
+              <p className="text-xs text-gray-400">有酸素</p>
+            </div>
+            <div>
+              <p className="text-2xl font-bold text-purple-500">{todayStrength.length}</p>
+              <p className="text-xs text-gray-400">筋トレ種目</p>
+            </div>
+            <div>
+              <p className="text-2xl font-bold text-teal-500">{daySteps.toLocaleString()}</p>
+              <p className="text-xs text-gray-400">歩数</p>
+            </div>
+          </div>
+          {daySteps > 0 && (
+            <p className="text-xs text-gray-400 text-center mt-3">
+              うち歩数 {stepsKcal} kcal
+              {daySteps >= STEPS_EXERCISE_THRESHOLD ? '・5,000歩以上なので運動した日に数えます' : ''}
+            </p>
+          )}
+        </div>
+      </Collapsible>
+
+      {sheet && (
+        <Sheet title="AIアドバイス" onClose={() => setSheet(false)}>
+          {!adviceTarget ? (
+            <p className="text-sm text-gray-400 px-1 py-4">この日の運動を記録すると使えます</p>
+          ) : (
+            <div className="bg-gradient-to-r from-orange-50 to-amber-50 border border-orange-200 rounded-2xl p-4">
+              <div className="flex items-center justify-between mb-2">
+                <div className="flex items-center gap-1.5">
+                  <Sparkles size={14} className="text-orange-500" />
+                  <p className="text-xs font-semibold text-orange-700">AI アドバイス</p>
+                </div>
+                <div className="flex items-center gap-2">
+                  {advice && (
+                    <button onClick={() => setAdvice(null)} className="text-gray-300 hover:text-gray-400">
+                      <X size={13} />
+                    </button>
+                  )}
+                  <button
+                    onClick={async () => {
+                      setAdviceLoading(true)
+                      setAdvice(null)
+                      try {
+                        const currentData = useAppStore.getState().data
+                        const a = adviceTarget.type === 'cardio'
+                          ? await getCardioAdvice(adviceTarget.log as CardioLog, currentData)
+                          : await getStrengthAdvice(adviceTarget.log as StrengthLog, currentData)
+                        if (a) setAdvice(a)
+                      } finally {
+                        setAdviceLoading(false)
+                      }
+                    }}
+                    disabled={adviceLoading}
+                    className="text-xs text-orange-600 hover:text-orange-800 disabled:opacity-40 border border-orange-300 rounded-lg px-2 py-0.5 transition"
+                  >
+                    {adviceLoading ? '生成中...' : '取得'}
+                  </button>
+                </div>
+              </div>
+              {adviceLoading
+                ? <p className="text-sm text-gray-400 animate-pulse">アドバイスを生成中...</p>
+                : advice
+                  ? <p className="text-sm text-gray-700 whitespace-pre-line">{advice}</p>
+                  : <p className="text-xs text-gray-400">「取得」を押すとこの運動へのアドバイスが表示されます</p>
+              }
+            </div>
+          )}
+        </Sheet>
       )}
     </div>
   )

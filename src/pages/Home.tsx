@@ -145,7 +145,7 @@ export default function Home() {
           sleepMin={totalSleepMin}
           steps={displayStepLog ? todaySteps : undefined}
           stepsLabel={stepsIsToday || !displayStepLog ? '歩数' : `歩数(${displayStepLog.date.slice(5).replace('-', '/')})`}
-          exerciseKcal={exerciseKcal}
+          exerciseKcal={exerciseKcal + (stepsIsToday ? stepsCalories : 0)}
           exerciseCount={todayCardio.length + todayStrength.length}
         />
       </Collapsible>
@@ -219,6 +219,7 @@ function TodaySummaryCard({
   sleepMin: number
   steps?: number
   stepsLabel: string
+  /** 運動（有酸素・筋トレ）と今日の歩数の消費カロリーの合計 */
   exerciseKcal: number
   exerciseCount: number
 }) {
@@ -274,7 +275,7 @@ function TodaySummaryCard({
         />
         <MiniStat
           to="/exercise" icon={<Dumbbell size={14} className="text-orange-400" />} label="運動"
-          value={exerciseCount > 0 ? String(exerciseKcal) : undefined} unit="kcal"
+          value={exerciseCount > 0 || exerciseKcal > 0 ? String(exerciseKcal) : undefined} unit="kcal"
           sub={exerciseCount > 0 ? `${exerciseCount}件` : undefined}
         />
       </div>

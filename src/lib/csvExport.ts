@@ -1,5 +1,6 @@
 import type { AppData } from '../types'
 import { resolveCareItems } from './selfcare'
+import { latestWeightKg, stepsToKcal } from './steps'
 
 /** 書き出す CSV の種類（ファイル名は `fitlog_<kind>.csv`） */
 export type CsvKind = 'body' | 'meal' | 'exercise' | 'habit'
@@ -89,7 +90,13 @@ function exerciseCSV(data: AppData, period?: CsvPeriod): string {
     .flatMap((s) =>
       s.sets.map((set, i) => [s.date, '筋トレ', s.name, `セット${i + 1}`, set.weight, set.reps])
     )
-  return toCSV([...cardioRows, ...strengthRows],
+  // 歩数：歩数のある日に1行（消費kcal は体重 × 歩数 × 0.0005 の目安）
+  const weightKg = latestWeightKg(data)
+  const stepRows = (data.stepLogs ?? [])
+    .filter((s) => s.steps > 0 && inPeriod(s.date, period))
+    .sort((a, b) => a.date.localeCompare(b.date))
+    .map((s) => [s.date, '歩数', '歩数', `${s.steps}歩`, stepsToKcal(s.steps, weightKg), ''])
+  return toCSV([...cardioRows, ...strengthRows, ...stepRows],
     ['日付', '種別', '種目', '時間/セット', '重量/消費kcal', '回数/秒数'])
 }
 

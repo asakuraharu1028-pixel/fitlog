@@ -1,6 +1,7 @@
 import { nanoid } from 'nanoid'
 import type { AppData, CardioLog, StrengthLog } from '../types'
 import { CARDIO_DB, STRENGTH_DB, calcCardioCalories, calcStrengthCalories } from './exercisedb'
+import { STEPS_EXERCISE_THRESHOLD, stepsOn } from './steps'
 
 /** ワンタップで記録できる「ちょっとだけ運動」 */
 export interface QuickExercise {
@@ -23,9 +24,11 @@ export const QUICK_EXERCISES: QuickExercise[] = [
   { id: 'q_walk',    icon: '🚶', label: '散歩10分',         kind: 'cardio',   exerciseId: 'walk_normal',  amount: 10 },
 ]
 
-/** その日に運動（有酸素・筋トレ）の記録があるか */
+/** その日に運動したか（有酸素・筋トレの記録がある、または 5,000歩以上歩いた） */
 export function hasExerciseOn(data: AppData, date: string): boolean {
-  return data.cardioLogs.some(c => c.date === date) || data.strengthLogs.some(s => s.date === date)
+  return data.cardioLogs.some(c => c.date === date)
+    || data.strengthLogs.some(s => s.date === date)
+    || stepsOn(data, date) >= STEPS_EXERCISE_THRESHOLD
 }
 
 /** プリセットから保存用のデータ差分を作る */
