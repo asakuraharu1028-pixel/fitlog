@@ -5,10 +5,11 @@ import { localDateStr } from './utils'
 export function calcAvgCycle(logs: PeriodLog[]): number {
   const sorted = [...logs].sort((a, b) => a.startDate.localeCompare(b.startDate))
   if (sorted.length < 2) return 28
+  // 直近6回の開始日から、直近5回分の周期を出す
+  const recent = sorted.slice(-6)
   const diffs: number[] = []
-  // 注意：古い順に並べた先頭から数えているので、実際は「最も古い5件」の平均になっている（体重の画面と同じ計算）
-  for (let i = 1; i < Math.min(sorted.length, 6); i++) {
-    diffs.push(daysBetween(sorted[i - 1].startDate, sorted[i].startDate))
+  for (let i = 1; i < recent.length; i++) {
+    diffs.push(daysBetween(recent[i - 1].startDate, recent[i].startDate))
   }
   return Math.round(diffs.reduce((a, b) => a + b, 0) / diffs.length)
 }
