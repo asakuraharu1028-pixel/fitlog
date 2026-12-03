@@ -1,11 +1,12 @@
 import type { AppData } from '../types'
 import { resolveCareItems } from './selfcare'
 import { latestWeightKg, stepsToKcal } from './steps'
+import { daysBetween, predictNextPeriod } from './period'
 
 /** 書き出す CSV の種類（ファイル名は `fitlog_<kind>.csv`） */
-export type CsvKind = 'body' | 'meal' | 'exercise' | 'habit'
+export type CsvKind = 'body' | 'meal' | 'exercise' | 'habit' | 'period'
 
-export const CSV_KINDS: CsvKind[] = ['body', 'meal', 'exercise', 'habit']
+export const CSV_KINDS: CsvKind[] = ['body', 'meal', 'exercise', 'habit', 'period']
 
 export function csvFileName(kind: CsvKind): string {
   return `fitlog_${kind}.csv`
@@ -114,9 +115,27 @@ function habitCSV(data: AppData, period?: CsvPeriod): string {
 }
 
 /**
+ * 生理の記録。次回の予測に使えるよう、period に関わらずいつも全期間の記録を出す（週次の CSV だけでも周期が分かるように）。
+ * 記録の行は開始日の古い順で、前回からの日数は1つ前の開始日からの日数。
+ * 最後に、体重の画面と同じ計算の次回予測（最新の開始日 + 平均周期）を種別「予測」の行で出す（記録がなければ出さない）
+ */
+function periodCSV(data: AppData): string {
+  const logs = [...(data.periodLogs ?? [])].sort((a, b) => a.startDate.localeCompare(b.startDate))
+  const rows: (string | number)[][] = logs.map((p, i) => [
+    '記録',
+    p.startDate,
+    p.endDate ?? '',
+    i > 0 ? daysBetween(logs[i - 1].startDate, p.startDate) : '',
+  ])
+  const next = predictNextPeriod(logs)
+  if (next) rows.push(['予測', next, '', daysBetween(logs[logs.length - 1].startDate, next)])
+  return toCSV(rows, ['種別', '開始日', '終了日', '前回からの日数'])
+}
+
+/**
  * CSV の中身（BOM つき）を作る。period に 'YYYY-MM' を渡すとその月の分だけ、
  * { from, to }（'YYYY-MM-DD'）を渡すとその範囲の分だけ、渡さなければ全期間。
- * 自動書き出しは前月分と前の週の分、レポート画面の手動出力は全期間
+ * 自動書き出しは前月分と前の週の分、レポート画面の手動出力は全期間。period（生理）だけは period によらずいつも全期間
  */
 export function buildCSV(kind: CsvKind, data: AppData, period?: CsvPeriod): string {
   switch (kind) {
@@ -124,11 +143,20 @@ export function buildCSV(kind: CsvKind, data: AppData, period?: CsvPeriod): stri
     case 'meal': return mealCSV(data, period)
     case 'exercise': return exerciseCSV(data, period)
     case 'habit': return habitCSV(data, period)
+    case 'period': return periodCSV(data)
   }
 }
 
-/** 端末にダウンロードする（レポート画面の手動出力） */
+/**
+ * 端末にダウンロードする（レポート画面の手動出力）。
+ * 画面にボタンを足さないため、body のボタンでは生理（period）の CSV も一緒に出す
+ */
 export function downloadCSV(kind: CsvKind, data: AppData) {
+  downloadOne(kind, data)
+  if (kind === 'body') downloadOne('period', data)
+}
+
+function downloadOne(kind: CsvKind, data: AppData) {
   const blob = new Blob([buildCSV(kind, data)], { type: 'text/csv;charset=utf-8;' })
   const url = URL.createObjectURL(blob)
   const a = document.createElement('a')

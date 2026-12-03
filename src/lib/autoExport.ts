@@ -101,7 +101,7 @@ export async function autoExportCSV(data: AppData): Promise<void> {
     let folderId: string | undefined
     const getFolder = async () => (folderId ??= await ensureMyDriveFolder(AUTO_EXPORT_FOLDER))
 
-    /** 4種類のうち、まだない分を出す。prefix は `YYYY-MM_` や `週次_YYYY-MM-DD_` */
+    /** 全種類（CSV_KINDS）のうち、まだない分を出す。prefix は `YYYY-MM_` や `週次_YYYY-MM-DD_` */
     const exportAll = async (prefix: string, period: CsvPeriod) => {
       const folder = await getFolder()
       const existing = await listFileNamesInFolder(folder, prefix)

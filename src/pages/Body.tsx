@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useAppStore } from '../lib/store'
 import { localDateStr } from '../lib/utils'
+import { calcAvgCycle, predictNextPeriod } from '../lib/period'
 import DateSelector from '../components/DateSelector'
 import Collapsible from '../components/Collapsible'
 import PageMenu from '../components/PageMenu'
@@ -19,19 +20,6 @@ function calcBMI(weight: number, heightCm: number) {
 }
 
 type ChartPeriod = '2w' | '1m' | '3m' | 'all'
-
-/** 平均生理周期（直近5件から計算、データ不足時はデフォルト28日） */
-function calcAvgCycle(logs: PeriodLog[]): number {
-  const sorted = [...logs].sort((a, b) => a.startDate.localeCompare(b.startDate))
-  if (sorted.length < 2) return 28
-  const diffs: number[] = []
-  for (let i = 1; i < Math.min(sorted.length, 6); i++) {
-    const prev = new Date(sorted[i - 1].startDate)
-    const curr = new Date(sorted[i].startDate)
-    diffs.push(Math.round((curr.getTime() - prev.getTime()) / 86400000))
-  }
-  return Math.round(diffs.reduce((a, b) => a + b, 0) / diffs.length)
-}
 
 export default function Body() {
   const { data, saveData } = useAppStore()
@@ -114,15 +102,8 @@ export default function Body() {
 
   // 生理記録
   const periodLogs = (data.periodLogs ?? []).sort((a, b) => b.startDate.localeCompare(a.startDate))
-  const latestPeriod = periodLogs[0]
   const avgCycle = calcAvgCycle(periodLogs)
-  const nextPeriodDate = latestPeriod
-    ? (() => {
-        const d = new Date(latestPeriod.startDate)
-        d.setDate(d.getDate() + avgCycle)
-        return localDateStr(d)
-      })()
-    : null
+  const nextPeriodDate = predictNextPeriod(periodLogs)
 
   const handlePeriodSave = async () => {
     if (!periodStart) return
