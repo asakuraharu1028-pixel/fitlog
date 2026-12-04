@@ -2,6 +2,7 @@ import { generateText, hasAiKey } from './ai'
 import { localDateStr } from './utils'
 import { getCharacter } from './characters'
 import { useRecipeStore } from './recipedb'
+import { proteinTargetRange } from './nutrition'
 import type { MealLog, CardioLog, StrengthLog, AppData } from '../types'
 
 function getSystemPrompt(data: AppData): string {
@@ -71,9 +72,9 @@ export async function getMealAdvice(meal: MealLog, data: AppData): Promise<strin
     ? `まだ記録されていない食事：${unregistered.join('・')}`
     : '今日の食事はすべて記録済みです。'
 
-  const weightKg = data.bodyRecords.slice().sort((a, b) => b.date.localeCompare(a.date))[0]?.weight
-  const proteinLow  = weightKg ? Math.round(weightKg * 1.6) : null
-  const proteinHigh = weightKg ? Math.round(weightKg * 2.0) : null
+  const proteinRange = proteinTargetRange(data.bodyRecords)
+  const proteinLow  = proteinRange?.low ?? null
+  const proteinHigh = proteinRange?.high ?? null
   const fatLow      = Math.round(goal * 0.20 / 9)
   const fatHigh     = Math.round(goal * 0.30 / 9)
   const carbsLow    = proteinHigh != null ? Math.round(Math.max(0, goal - proteinHigh * 4 - fatHigh * 9) / 4) : Math.round(Math.max(0, goal - fatHigh * 9) / 4)
@@ -197,9 +198,9 @@ export async function getDailyAdvice(data: AppData): Promise<{ advice: string; s
   const today = localDateStr()
   const s = dayStats(data, today)
   const goal = data.settings.goalCalories ?? 2000
-  const weightKg = data.bodyRecords.slice().sort((a, b) => b.date.localeCompare(a.date))[0]?.weight
-  const proteinLow  = weightKg ? Math.round(weightKg * 1.6) : null
-  const proteinHigh = weightKg ? Math.round(weightKg * 2.0) : null
+  const proteinRange = proteinTargetRange(data.bodyRecords)
+  const proteinLow  = proteinRange?.low ?? null
+  const proteinHigh = proteinRange?.high ?? null
   const fatLow      = Math.round(goal * 0.20 / 9)
   const fatHigh     = Math.round(goal * 0.30 / 9)
   const carbsLow    = proteinHigh != null ? Math.round(Math.max(0, goal - proteinHigh * 4 - fatHigh * 9) / 4) : Math.round(Math.max(0, goal - fatHigh * 9) / 4)
@@ -249,9 +250,9 @@ export async function getWeeklyAdvice(data: AppData): Promise<string> {
   const exerciseDays = stats.filter(s => s.burned > 0).length
 
   const goal = data.settings.goalCalories ?? 2000
-  const weightKg = data.bodyRecords.slice().sort((a, b) => b.date.localeCompare(a.date))[0]?.weight
-  const proteinLow  = weightKg ? Math.round(weightKg * 1.6) : null
-  const proteinHigh = weightKg ? Math.round(weightKg * 2.0) : null
+  const proteinRange = proteinTargetRange(data.bodyRecords)
+  const proteinLow  = proteinRange?.low ?? null
+  const proteinHigh = proteinRange?.high ?? null
   const fatLow      = Math.round(goal * 0.20 / 9)
   const fatHigh     = Math.round(goal * 0.30 / 9)
   const carbsLow    = proteinHigh != null ? Math.round(Math.max(0, goal - proteinHigh * 4 - fatHigh * 9) / 4) : Math.round(Math.max(0, goal - fatHigh * 9) / 4)

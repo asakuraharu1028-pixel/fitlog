@@ -1,6 +1,7 @@
 import { useState, useEffect, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { localDateStr } from '../lib/utils'
+import { proteinTargetRange } from '../lib/nutrition'
 import { useAppStore } from '../lib/store'
 import { getDailyAdvice, getWeeklyAdvice } from '../lib/advice'
 import { hasAiKey } from '../lib/ai'
@@ -82,8 +83,8 @@ export default function Home() {
   const remaining = goal - totalCaloriesIn + totalCaloriesOut
 
   // PFC 目標レンジ（合計が目標カロリーと一致するよう逆算）
-  const goalProteinLow  = Math.round(weightKg * 1.6)
-  const goalProteinHigh = Math.round(weightKg * 2.0)
+  // タンパク質: 除脂肪体重ベース（lib/nutrition.ts）
+  const { low: goalProteinLow, high: goalProteinHigh } = proteinTargetRange(data.bodyRecords, weightKg) ?? { low: 0, high: 0 }
   const goalFatLow      = Math.round(goal * 0.20 / 9)
   const goalFatHigh     = Math.round(goal * 0.30 / 9)
   const goalCarbsLow    = Math.round(Math.max(0, goal - goalProteinHigh * 4 - goalFatHigh * 9) / 4)

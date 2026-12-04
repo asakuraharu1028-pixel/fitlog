@@ -3,6 +3,7 @@ import { useNavigate, useLocation } from 'react-router-dom'
 import { Camera as CapCamera, CameraResultType, CameraSource } from '@capacitor/camera'
 import { Capacitor } from '@capacitor/core'
 import { localDateStr } from '../lib/utils'
+import { proteinTargetRange } from '../lib/nutrition'
 import { useAppStore } from '../lib/store'
 import DateSelector from '../components/DateSelector'
 import { analyzeFoodText, analyzeFoodImage, analyzeFoodLabel, type AiFoodResult } from '../lib/gemini'
@@ -441,9 +442,8 @@ export default function Meal() {
   const weightKg = data.bodyRecords.slice().sort((a, b) => b.date.localeCompare(a.date))[0]?.weight ?? 60
 
   // PFC 目標レンジ（合計が目標カロリーと一致するよう逆算）
-  // タンパク質: 体重ベース
-  const goalProteinLow  = Math.round(weightKg * 1.6)
-  const goalProteinHigh = Math.round(weightKg * 2.0)
+  // タンパク質: 除脂肪体重ベース（lib/nutrition.ts）
+  const { low: goalProteinLow, high: goalProteinHigh } = proteinTargetRange(data.bodyRecords, weightKg) ?? { low: 0, high: 0 }
   // 脂質: 目標カロリーの20〜30%
   const goalFatLow      = Math.round(goalCal * 0.20 / 9)
   const goalFatHigh     = Math.round(goalCal * 0.30 / 9)

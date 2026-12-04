@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { ChevronDown, ChevronUp, ExternalLink, RefreshCw, ArrowLeft, Sparkles, BookOpen, Plus, ShoppingCart } from 'lucide-react'
 import { useAppStore } from '../lib/store'
+import { proteinTargetRange } from '../lib/nutrition'
 import { hasAiKey } from '../lib/ai'
 import { generateWeeklyMealPlan, loadSavedMealPlan, loadMealPlanHistory } from '../lib/mealplan'
 import type { BentoSettings, PFCTargets } from '../lib/mealplan'
@@ -320,8 +321,8 @@ export default function MealPlan() {
 
   const goalCalories = data.settings.goalCalories ?? 2000
   const weightKg = data.bodyRecords.slice().sort((a, b) => b.date.localeCompare(a.date))[0]?.weight ?? 60
-  const _pProteinLow  = Math.round(weightKg * 1.6)
-  const _pProteinHigh = Math.round(weightKg * 2.0)
+  // タンパク質: 除脂肪体重ベース（lib/nutrition.ts）
+  const { low: _pProteinLow, high: _pProteinHigh } = proteinTargetRange(data.bodyRecords, weightKg) ?? { low: 0, high: 0 }
   const _pFatLow      = Math.round(goalCalories * 0.20 / 9)
   const _pFatHigh     = Math.round(goalCalories * 0.30 / 9)
   const pfcTargets: PFCTargets = {
